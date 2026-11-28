@@ -361,13 +361,14 @@ function updateAttract(dt) {
 }
 
 // Start a run. seed = the maze layout (multiplayer: the same for everyone).
-function newGame(seed) {
+// forkCount = tuning forks to find (8 in big multiplayer groups).
+function newGame(seed, forkCount = CONFIG.goal.forkCount) {
   audio.init();
   audio.resume();
   if (game.items) game.items.dispose();
-  buildWorld(new Level(seed));
+  buildWorld(new Level(seed, { forkCount }));
   game.difficulty = CONFIG.difficulty[game.difficultyName];
-  game.stats = { time: 0, claps: 0, hunted: 0, forks: 0 };
+  game.stats = { time: 0, claps: 0, hunted: 0, forks: 0, forkTotal: forkCount };
   game.pebbles = CONFIG.player.startPebbles;
   game.darts = CONFIG.darts.startWith;
   game.elevatorPowered = false;
@@ -389,7 +390,8 @@ function newGame(seed) {
   game.timers = { clapReady: 0, clapLength: 1, snapReady: 0, drip: 2, heartbeat: 0, hint: 9 };
   if (!game.drone) game.drone = audio.startDrone();
   audio.restoreAmbience();
-  ui.setForks(0, CONFIG.goal.forkCount);
+  ui.setForks(0, forkCount);
+  if (forkCount > CONFIG.goal.forkCount) setTimeout(() => game.caption(`[a big group — ${forkCount} tuning forks to find this time]`, null, true), 1500);
   ui.setPebbles(game.pebbles);
   ui.setDarts(game.darts);
   ui.setFear(0);
@@ -673,12 +675,13 @@ function showTeamResult(result) {
 const mpHooks = {
   players(list) {
     lobby.renderPlayers(list, game.net.myId);
+    lobby.setForkCount(game.net.forkCount());
     if (game.net.isHost) game.net.sendInfo({ difficulty: game.difficultyName });
   },
   lobbyInfo(info) { lobby.setDifficulty(info.difficulty); },
-  start(seed, difficulty) {
+  start(seed, difficulty, forks) {
     game.difficultyName = difficulty;
-    newGame(seed);
+    newGame(seed, forks || CONFIG.goal.forkCount);
   },
   backToLobby() { showLobby(); },
   end(result) {
@@ -706,6 +709,7 @@ function showLobby() {
   input.exitLock();
   startAttract('lobby');
   lobby.showRoom(game.net.room);
+  lobby.setForkCount(game.net.forkCount());
   if (game.net.isHost) game.net.sendInfo({ difficulty: game.difficultyName });
 }
 

@@ -13,7 +13,7 @@ import { Mechanisms } from './mechanisms.js';
 const G = CONFIG.goal;
 const ACT = CONFIG.actions;
 const D = CONFIG.darts;
-const FORK_NOTES = [392, 440, 494, 587, 659, 740]; // hum pitch of each fork (Hz)
+const FORK_NOTES = [392, 440, 494, 523, 587, 659, 698, 784]; // hum pitch of each fork (Hz)
 const flatDist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Items {
@@ -128,9 +128,10 @@ export class Items {
     g.pulses.emit({ origin: f.top, radius: G.forkRingRadius, color: CONFIG.pulse.forkColor, strength: 1.2 });
     g.emitSound({ pos: f.top, loudness: G.forkRingLoudness, fromPlayer: true, mine });
     const who = mine ? 'a tuning fork rings out' : `${g.nameOf(by)} found a tuning fork`;
-    g.caption(`[${who} — ${this.collected}/${G.forkCount}]`, null, true);
-    g.ui.setForks(this.collected, G.forkCount);
-    if (this.collected >= G.forkCount) this.powerTimer = 1.5; // power up after a short pause
+    const total = this.level.forkCount;
+    g.caption(`[${who} — ${this.collected}/${total}]`, null, true);
+    g.ui.setForks(this.collected, total);
+    if (this.collected >= total) this.powerTimer = 1.5; // power up after a short pause
   }
 
   // Every so often, tell the player (by caption) where the nearest hum is.
@@ -430,7 +431,7 @@ export class Items {
     if (!g.elevatorPowered) {
       if (!g.localOut && dist < 2 && g.time - this.lastElevatorHint > 8) {
         this.lastElevatorHint = g.time;
-        g.caption(`[the elevator is dead — it needs all ${G.forkCount} tuning forks]`);
+        g.caption(`[the elevator is dead — it needs all ${this.level.forkCount} tuning forks]`);
       }
       return;
     }

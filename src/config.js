@@ -234,6 +234,8 @@ export const CONFIG = {
   // ---------------------------------------------------------------
   goal: {
     forkCount: 4,          // tuning forks to collect
+    groupForkCount: 8,     // ...in a multiplayer room with a bigger group:
+    groupSize: 3,          // this many players or more -> groupForkCount forks
     forkPulseRadius: 4,    // size of each fork's faint ripple
     forkPulseInterval: 3.5,// seconds between fork ripples
     forkPickupDistance: 1.2, // how close you must be to grab a fork
