@@ -1,7 +1,8 @@
 // =====================================================================
 //  ECHO — creature.js
-//  All the creatures in the mine. The Listener is always there; the
-//  Crawler, the Mimic and the Shade may appear too (see CONFIG.species).
+//  All the creatures in the mine. The Listener is always there; up to
+//  18 other species may appear too (numbers in CONFIG.species, special
+//  behaviours in behaviors.js).
 //  The Listener: tall, thin, eyeless. Invisible unless an echo pulse
 //  washes over it. It hunts purely by sound and clicks to echolocate.
 //
@@ -14,6 +15,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { makeEchoObject } from './pulse.js';
+import { BRAINS, ON_HEAR, POSES, TOUCHES, applySpeciesFx } from './behaviors.js';
 
 const C = CONFIG.creature;
 export const WANDER = 'WANDER', INVESTIGATE = 'INVESTIGATE', HUNT = 'HUNT', STUNNED = 'STUNNED';
@@ -22,7 +24,8 @@ const rand = ([min, max]) => min + Math.random() * (max - min);
 
 // What makes each species different. The Listener uses the plain values.
 const LISTENER = { name: 'the Listener', blurb: 'hunts by sound', size: 1, speed: 1, hearing: 1, clickEvery: 1, eyeSize: 1, silent: false };
-function speciesOf(type) {
+export const ALL_TYPES = () => ['listener', ...Object.keys(CONFIG.species)];
+export function speciesOf(type) {
   return { ...LISTENER, ...(type === 'listener' ? {} : CONFIG.species[type]) };
 }
 const VOID = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }); // pitch black
@@ -131,6 +134,16 @@ export function buildCreatureBody(mats, eyeMat, size = 1) {
   return { root, legL, legR, armL, armR, torso, head };
 }
 
+// The Double: a body just like a player's, glowing in the player colour.
+function buildDoubleBody(mats) {
+  const root = new THREE.Group();
+  root.add(makeEchoObject(new THREE.CylinderGeometry(0.2, 0.15, 1.15, 6).translate(0, 0.62, 0), mats.surface, mats.line));
+  const head = makeEchoObject(new THREE.IcosahedronGeometry(0.15, 0).translate(0, 1.42, 0), mats.surface, mats.line);
+  head.add(makeEchoObject(new THREE.BoxGeometry(0.14, 0.05, 0.1).translate(0, 1.45, 0.14), mats.surface, mats.line));
+  root.add(head);
+  return { root, head, simple: true };
+}
+
 // ---------------------------------------------------------------------
 // The Creature
 // ---------------------------------------------------------------------
@@ -146,12 +159,27 @@ export class Creature {
     // each creature needs its own eye material (each blinks and glows on its own)
     this.eyeMat = index === 0 ? game.mats.creatureEye
       : game.pulses.makeMaterial('eye', { eyeSize: C.eyeSize * this.sp.eyeSize });
-    this.body = buildCreatureBody({ surface: VOID, line: null }, this.eyeMat, this.sp.size);
-    if (type === 'shade') this.body.root.scale.x *= 0.75; // unnaturally thin
+    const sp = this.sp;
+    this.body = sp.look === 'double'
+      ? buildDoubleBody({ surface: game.mats.doubleSurface, line: game.mats.doubleLine })
+      : buildCreatureBody({ surface: VOID, line: null }, this.eyeMat, sp.size);
+    if (sp.width) this.body.root.scale.x *= sp.width;          // thin (Shade) or wide (Colossus)
     game.world.add(this.body.root);
-    this.mimicTimer = this.sp.mimicEvery ? rand(this.sp.mimicEvery) : 0;
-    this.lungeLeft = 0;          // Mimic: seconds left in a lunge
+    // how high its feet are: the ceiling (Dangler), mid-air (Flutter), a crevice floor (Deep One)
+    this.baseY = sp.pose === 'hang' ? this.level.height : sp.pose === 'fly' ? 1.3
+      : sp.place === 'pit' ? this.level.groundAt(this.position.x, this.position.z) : 0;
+    this.mimicTimer = sp.mimicEvery ? rand(sp.mimicEvery) : 0;
+    this.ambientTimer = sp.ambient ? rand(sp.ambient.every) : 0;
+    this.lungeLeft = 0;          // Mimic / Lantern: seconds left in a lunge
     this.lungeCooldown = 0;
+    this.frozenUntil = 0;        // Still One: frozen by your sounds until then
+    this.alarmReady = 0;         // Shrieker: can scream again after this time
+    this.touchReady = 0;         // Flutter / Magpie: can touch someone again after this time
+    this.fleeLeft = 0;
+    this.repathTimer = 0;
+    this.howling = 0;
+    this.gnawLeft = 0;           // Gnawer: seconds left chewing through a gate
+    this.captionTimes = {};
     this.state = WANDER;
     this.path = [];
     this.target = null;          // where it is walking to (world position)
@@ -180,8 +208,40 @@ export class Creature {
   get diff() { return this.game.difficulty; }
   cell() { return this.level.toCell(this.position.x, this.position.z); }
   headPosition() {
-    const y = this.sp.headY || C.height * 0.88 * this.sp.size;
+    const y = this.sp.headY || this.baseY + C.height * 0.88 * this.sp.size;
     return new THREE.Vector3(this.position.x, y, this.position.z);
+  }
+
+  // Deadly to touch? (The Flutter and the Magpie aren't.)
+  get lethal() { return !this.sp.touch; }
+  get catchRadius() { return this.sp.catchRadius || C.catchRadius; }
+
+  // A harmless creature reached a player. Returns true if it did something.
+  touch(playerPos) {
+    if (this.lethal || this.game.time < this.touchReady) return false;
+    TOUCHES[this.sp.touch](this, playerPos);
+    return true;
+  }
+
+  // Run away from a spot for a while.
+  fleeFrom(pos) {
+    this.fleeLeft = 6;
+    const lv = this.level;
+    const far = lv.openCells().filter(([x, z]) => {
+      const w = lv.toWorld(x, z);
+      return Math.hypot(w.x - pos.x, w.z - pos.z) > 18;
+    });
+    const cell = far[Math.floor(Math.random() * far.length)];
+    if (cell) { this.state = 'WANDER'; this.goTo(lv.toWorld(cell[0], cell[1])); }
+  }
+
+  // A caption, but only when the player is near and not too often.
+  captionNear(text, pos, maxDist, minGap) {
+    const g = this.game;
+    const d = Math.hypot(g.player.position.x - pos.x, g.player.position.z - pos.z);
+    if (d > maxDist || g.time - (this.captionTimes[text] || -99) < minGap) return;
+    this.captionTimes[text] = g.time;
+    g.caption(text, pos);
   }
 
   // ------------------------------------------------------------------
@@ -192,9 +252,12 @@ export class Creature {
     if (this.state === STUNNED) return false; // out cold: hears nothing
     const dist = Math.hypot(ev.pos.x - this.position.x, ev.pos.z - this.position.z);
     const walls = this.level.rockBetween(this.position, ev.pos);
-    const effective = dist + walls * C.wallMuffle;     // walls make sounds "farther"
+    const muffle = this.sp.wallMuffle ?? C.wallMuffle;
+    const effective = dist + walls * muffle;           // walls make sounds "farther"
     const hearing = this.diff.hearing * this.sp.hearing;
     if (effective > ev.loudness * hearing) return false;
+    const special = ON_HEAR[this.sp.brain];
+    if (special && special(this, ev)) return true;     // some species react their own way
 
     const closePlayer = ev.fromPlayer && effective < C.huntDistance * hearing;
     if (closePlayer || (this.state === HUNT && ev.fromPlayer)) {
@@ -269,20 +332,8 @@ export class Creature {
   applyFx(kind, pos) {
     const g = this.game, red = CONFIG.pulse.creatureColor;
     if (kind.startsWith('fake') || kind === 'lunge') return this.applyMimicFx(kind, pos);
-    if (kind === 'click' && this.type === 'crawler') {
-      g.pulses.emit({ origin: pos, radius: this.sp.clickRadius, color: red, strength: 0.8 });
-      g.audio.crawlerClick(pos);
-      this.flare = 0.4;
-      g.caption('[rapid skittering clicks — {dir}, {dist}]', pos);
-    } else if (kind === 'step' && this.type === 'crawler') {
-      g.audio.crawlerStep(pos);
-      g.pulses.emit({ origin: pos, radius: 1.0, color: red, strength: 0.4, fade: 0.6 });
-      const dist = Math.hypot(g.player.position.x - pos.x, g.player.position.z - pos.z);
-      if (dist < CONFIG.ui.closeDistance + 2 && g.time - this.lastStepCaption > 4) {
-        this.lastStepCaption = g.time;
-        g.caption('[something skittering — {dir}, {dist}]', pos);
-      }
-    } else if (kind === 'click') {
+    if (applySpeciesFx(this, kind, pos)) return;        // species sounds (behaviors.js)
+    if (kind === 'click') {
       g.pulses.emit({ origin: pos, radius: this.sp.clickRadius || C.clickRadius, color: red, strength: 0.9 });
       g.audio.creatureClick(pos);
       this.flare = 0.5; // its eyes flare as it clicks
@@ -362,7 +413,13 @@ export class Creature {
   updateBrain(dt) {
     if (this.state === STUNNED) { this.updateStun(dt); return 0; }
     if (this.feeding > 0) { this.feeding -= dt; return 0; }
-    if (this.type === 'mimic') return this.updateMimic(dt);
+    this.updateAmbient(dt);
+    const brain = BRAINS[this.sp.brain];
+    if (brain) {
+      const moved = brain(this, dt);
+      this.updateSteps(moved);
+      return moved;
+    }
     this.think(dt);
     const speed = { WANDER: C.wanderSpeed, INVESTIGATE: C.investigateSpeed, HUNT: C.huntSpeed }[this.state];
     const moved = this.followPath(dt, speed * this.diff.creatureSpeed * this.sp.speed);
@@ -371,34 +428,27 @@ export class Creature {
     return moved;
   }
 
+  // A sound some species keep making (a howl, a rattle, digging...).
+  updateAmbient(dt) {
+    if (!this.sp.ambient || (this.ambientTimer -= dt) > 0) return;
+    this.ambientTimer = rand(this.sp.ambient.every);
+    this.fx(this.sp.ambient.kind, this.headPosition());
+  }
+
   // ------------------------------------------------------------------
-  // The Mimic: barely moves, fakes sounds to lure you, lunges when you're close
+  // Lunges (the Mimic and the Lantern)
   // ------------------------------------------------------------------
-  updateMimic(dt) {
-    const sp = this.sp;
-    if ((this.mimicTimer -= dt) <= 0) {
-      this.mimicTimer = rand(sp.mimicEvery);
-      const fakes = ['fake-clap', 'fake-steps', 'fake-hum'];
-      this.fx(fakes[Math.floor(Math.random() * fakes.length)], this.headPosition());
-    }
-    this.lungeCooldown -= dt;
-    if (this.lungeLeft > 0) return this.continueLunge(dt);
-    const prey = this.nearestPrey(sp.lungeRange);
-    if (prey && this.lungeCooldown <= 0) {
-      this.lungeLeft = sp.lungeTime;
-      this.state = HUNT;
-      this.fx('lunge', this.headPosition());
-      return this.continueLunge(dt);
-    }
-    this.think(dt); // otherwise: shuffle about slowly, investigate sounds
-    const speed = { WANDER: C.wanderSpeed, INVESTIGATE: C.investigateSpeed, HUNT: C.huntSpeed }[this.state];
-    return this.followPath(dt, speed * this.diff.creatureSpeed * sp.speed);
+  startLunge(dt) {
+    this.lungeLeft = this.sp.lunge.time;
+    this.state = HUNT;
+    this.fx('lunge', this.headPosition());
+    return this.continueLunge(dt);
   }
 
   // Charge straight at the nearest player for a moment.
   continueLunge(dt) {
     this.lungeLeft -= dt;
-    const prey = this.nearestPrey(this.sp.lungeRange + 4);
+    const prey = this.nearestPrey(this.sp.lunge.range + 4);
     if (this.lungeLeft <= 0 || !prey) {
       this.lungeLeft = 0;
       this.lungeCooldown = 4;
@@ -408,7 +458,7 @@ export class Creature {
     }
     const dx = prey.x - this.position.x, dz = prey.z - this.position.z;
     const d = Math.hypot(dx, dz);
-    const step = Math.min(d, this.sp.lungeSpeed * this.diff.creatureSpeed * dt);
+    const step = Math.min(d, this.sp.lunge.speed * this.diff.creatureSpeed * dt);
     const next = this.position.clone();
     next.x += (dx / d) * step;
     next.z += (dz / d) * step;
@@ -418,12 +468,13 @@ export class Creature {
     return step;
   }
 
-  // The closest living player within 'range' metres with no rock in between.
-  nearestPrey(range) {
+  // The closest living (and not hidden) player within 'range' metres.
+  // needSight: only count players with no rock in between.
+  nearestPrey(range, needSight = true) {
     let best = null, bestD = range;
     for (const p of this.game.livePlayers()) {
       const d = Math.hypot(p.x - this.position.x, p.z - this.position.z);
-      if (d < bestD && this.level.rockBetween(this.position, p) === 0) { best = p; bestD = d; }
+      if (d < bestD && (!needSight || this.level.rockBetween(this.position, p) === 0)) { best = p; bestD = d; }
     }
     return best;
   }
@@ -484,7 +535,7 @@ export class Creature {
   think(dt) {
     const arrived = this.path.length === 0;
     if (this.state === HUNT) {
-      if (this.game.time - this.lastHeard > C.loseTrackTime) this.loseTrack();
+      if (this.game.time - this.lastHeard > (this.sp.loseTrackTime || C.loseTrackTime)) this.loseTrack();
     } else if (this.state === INVESTIGATE) {
       if (arrived && (this.linger -= dt) <= 0) this.state = WANDER;
     } else if (arrived) {
@@ -496,7 +547,10 @@ export class Creature {
   followPath(dt, speed) {
     if (!this.path.length) return 0;
     const [cx, cz] = this.path[0];
-    if (!this.level.isPassable(cx, cz)) { this.path = []; return 0; } // a gate shut in its face
+    if (!this.level.isPassable(cx, cz)) {
+      if (this.sp.breaksGates) return this.gnaw(dt, cx, cz); // the Gnawer chews through
+      this.path = []; return 0;                              // a gate shut in its face
+    }
     const last = this.path.length === 1;
     const goal = last && this.target ? this.target : this.level.toWorld(cx, cz);
     const dx = goal.x - this.position.x, dz = goal.z - this.position.z;
@@ -507,6 +561,16 @@ export class Creature {
     this.position.z += (dz / d) * step;
     this.turnToward(Math.atan2(dx, dz), dt);
     return step;
+  }
+
+  // The Gnawer chewing through a closed gate (takes a few seconds).
+  gnaw(dt, cx, cz) {
+    if (this.gnawLeft <= 0) {
+      this.gnawLeft = 3;
+      this.fx('gnaw', this.level.toWorld(cx, cz, 1));
+    }
+    if ((this.gnawLeft -= dt) <= 0) this.game.creatureOpensGate([cx, cz]);
+    return 0;
   }
 
   turnToward(angle, dt) {
@@ -529,7 +593,7 @@ export class Creature {
   updateClicks(dt) {
     this.clickTimer -= dt;
     if (this.clickTimer > 0) return;
-    if (this.sp.silent || this.type === 'mimic') return; // the Shade never clicks; the Mimic fakes sounds instead
+    if (this.sp.silent || this.sp.brain === 'mimic') return; // silent ones never click; the Mimic fakes sounds instead
     const range = { WANDER: C.clickWander, INVESTIGATE: C.clickInvestigate, HUNT: C.clickHunt }[this.state];
     this.clickTimer = rand(range) * this.sp.clickEvery;
     this.fx('click', this.headPosition());
@@ -539,6 +603,8 @@ export class Creature {
   animate(dt, moved) {
     const b = this.body;
     if (this.remote && this.stunLeft > 0) this.stunLeft -= dt;
+    this.howling = Math.max(0, this.howling - dt);
+    if (b.simple) { this.animateSimple(dt, moved); return; } // the Double
     // slump to the floor when stunned, get back up afterwards
     const down = this.state === STUNNED;
     this.sink += ((down ? -0.85 : 0) - this.sink) * Math.min(1, dt * (down ? 5 : 2));
@@ -553,21 +619,16 @@ export class Creature {
     b.armR.rotation.z = 0.06 - Math.sin(this.game.time * 1.1) * 0.04;
     b.torso.rotation.x = this.state === HUNT ? 0.5 : 0.25;
     b.torso.rotation.z = Math.sin(this.walkPhase * 0.5) * 0.06;
-    if (this.type === 'crawler') this.crawlPose(s);
-    else if (this.type === 'mimic') this.body.head.rotation.set(0.15, 0, 0.55); // head cocked, unmoving
-    else if (this.shouldStare()) this.stareAtPlayer(dt);
+    const pose = POSES[this.sp.pose];
+    if (pose) { pose(this, s, dt); if (this.sp.pose !== 'tall' || this.howling > 0) return; }
+    if (this.shouldStare()) this.stareAtPlayer(dt);
     else this.twitchHead(dt);
   }
 
-  // The Crawler: bent fully forward, arms reaching to the floor like front legs.
-  crawlPose(s) {
-    const b = this.body;
-    b.torso.rotation.x = 1.3;
-    b.armL.rotation.x = -1.25 + s * 0.5;
-    b.armR.rotation.x = -1.25 - s * 0.5;
-    b.armL.rotation.z = -0.15;
-    b.armR.rotation.z = 0.15;
-    b.head.rotation.set(-1.0, 0, 0); // looking ahead
+  // The Double just bobs along like a walking player.
+  animateSimple(dt, moved) {
+    this.walkPhase += moved * 4.2;
+    this.body.head.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.03;
   }
 
   // Knocked out: on its knees, slumped forward, head hanging. Twitches before waking.
@@ -626,10 +687,13 @@ export class Creature {
       const near = Math.min(1, (1 - d / C.eyeGlowDistance) * 1.6);
       stare = (this.state === HUNT ? C.eyeGlowHunting : C.eyeGlow) * near;
     }
-    if (this.sp.silent) stare = 0;                               // the Shade's eyes never glow by themselves
-    if (this.type === 'mimic') stare = this.lungeLeft > 0 || this.state === HUNT ? 1 : 0; // eyes only show when it lunges
+    if (this.sp.silent) stare = this.sp.eyeGlow || 0;           // silent ones' eyes barely glow, if at all
+    if (this.sp.lunge) stare = this.lungeLeft > 0 || this.state === HUNT ? 1 : 0; // eyes only show when it lunges
+    if (this.sp.brain === 'still') stare = this.state === HUNT && this.game.time >= this.frozenUntil ? 0.5 : 0;
+    if (this.sp.eyesAlwaysOn) stare = Math.max(stare, 0.9);    // the Lantern: always shining
+    if (this.sp.noEyes) { this.eyeMat.uniforms.uOpen.value = 0; return; }
     this.flare = Math.max(0, this.flare - dt * 1.5);
-    if (this.state !== HUNT && (this.blinkTimer -= dt) <= 0) {
+    if (this.state !== HUNT && this.sp.brain !== 'still' && (this.blinkTimer -= dt) <= 0) {
       this.blinkTimer = rand(C.blinkEvery);
       this.blinkLeft = 0.15;
     }
@@ -640,7 +704,7 @@ export class Creature {
 
   // Close by, you can hear it breathe. Slow, wet, rattling breaths.
   updateBreathing(dt) {
-    if (this.sp.silent || this.type === 'mimic') return;
+    if (this.sp.silent || this.sp.lunge || this.sp.look === 'double') return;
     const d = this.distanceToPlayer();
     if (d > C.breathDistance || (this.breathTimer -= dt) > 0) return;
     this.breathTimer = this.state === HUNT ? 1.5 : 2.6 + Math.random();
@@ -652,7 +716,8 @@ export class Creature {
   }
 
   syncBody() {
-    this.body.root.position.set(this.position.x, this.sink, this.position.z);
-    this.body.root.rotation.y = this.yaw;
+    const bob = this.sp.pose === 'fly' ? Math.sin(this.game.time * 3 + this.index) * 0.25 : 0;
+    this.body.root.position.set(this.position.x, this.baseY + this.sink + bob, this.position.z);
+    this.body.root.rotation.set(0, this.yaw, this.sp.pose === 'hang' ? Math.PI : 0); // the Dangler hangs upside down
   }
 }

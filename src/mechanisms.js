@@ -144,6 +144,16 @@ export class Mechanisms {
     else this.ringBell(l.target);
   }
 
+  // A Gnawer chewed through gate number i (opens it if it's closed).
+  gnawOpen(i) {
+    const gate = this.gates[i];
+    if (gate && !gate.open) this.toggleGate(gate);
+  }
+
+  gateIndexAt([x, z]) {
+    return this.gates.findIndex((g) => g.def.cell[0] === x && g.def.cell[1] === z);
+  }
+
   toggleGate(gate) {
     const g = this.game, lv = this.level, key = cellKey(...gate.def.cell);
     gate.open = !gate.open;

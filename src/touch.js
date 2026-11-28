@@ -79,6 +79,8 @@ export class TouchControls {
     this.button('tThrow', 'throw');
     this.button('tJump', 'jump');
     this.button('tDart', 'dart');
+    this.button('tGlow', 'glow');
+    this.button('tMap', 'map');
     this.button('tPause', 'pause');
   }
 

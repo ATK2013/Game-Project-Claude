@@ -24,6 +24,9 @@ import { Lobby } from './lobby.js';
 import { Multiplayer, spawnOffset } from './multiplayer.js';
 import { detectMobile, TouchControls, vibrate, enterFullscreen } from './touch.js';
 import { initAuth, login, logout, onUser, loginErrorText } from './auth.js';
+import { MineMap } from './map.js';
+import { markSeen, hasSeen, recordWin, recordDeath, bestTime, dailyBest, dailySeed, formatTime, progress } from './progress.js';
+import { ALL_TYPES, speciesOf } from './creature.js';
 
 const ACT = CONFIG.actions;
 const PC = CONFIG.pulse;
@@ -146,6 +149,12 @@ const mats = {
   dartSurface: pulses.makeMaterial('surface', { tint: [0.8, 1, 0.25], tintMix: 0.7 }),
   dartLine: pulses.makeMaterial('line', { tint: [0.8, 1, 0.25], tintMix: 0.7, selfGlow: 0.04, lineBoost: 2.2 }),
   creatureEye: pulses.makeMaterial('eye'), // its body is pitch black: only the eyes glow
+  // the Double looks like a player, glowing in the player colour
+  doubleSurface: pulses.makeMaterial('surface', { tint: PC.playerColor, tintMix: 0.85 }),
+  doubleLine: pulses.makeMaterial('line', { tint: PC.playerColor, tintMix: 0.85, lineBoost: 2.2 }),
+  // glow sticks: always faintly visible, green
+  glowSurface: pulses.makeMaterial('surface', { tint: CONFIG.glowSticks.color, tintMix: 1, selfGlow: 0.25 }),
+  glowLine: pulses.makeMaterial('line', { tint: CONFIG.glowSticks.color, tintMix: 1, selfGlow: 0.6, lineBoost: 2 }),
   // jumpscare face: black, a barely-there grey outline, blazing white eyes
   scareLine: pulses.makeMaterial('line', { tint: [0.6, 0.65, 0.7], tintMix: 1, forceLit: 0.07 }),
   scareEye: pulses.makeMaterial('eye', { forceLit: 1.0, eyeSize: 75 }),
@@ -196,7 +205,29 @@ const game = {
   // Where the players still in the mine are (for the Mimic's lunge).
   livePlayers() {
     if (this.net) return this.net.alivePositions();
-    return this.localOut || this.state !== 'playing' ? [] : [this.player.position];
+    return this.localOut || this.player.hidden || this.state !== 'playing' ? [] : [this.player.position];
+  },
+
+  glowHint: MOBILE ? 'tap GLOW to drop one' : 'press G to drop one',
+  quakeAmount: 0,
+  // Shake the camera a little (the Colossus's footsteps).
+  quake(amount) { this.quakeAmount = Math.max(this.quakeAmount, amount); },
+
+  // Things only the host (or a lone player) decides, then everyone applies.
+  hostAction(kind, data) {
+    if (this.net) { if (!this.net.isHost) return; this.net.sendAction(kind, data); }
+    applyHostAction(kind, data);
+  },
+  // A Gnawer chewed through the gate at this cell.
+  creatureOpensGate(cell) {
+    const i = this.items.mech.gateIndexAt(cell);
+    if (i >= 0 && !this.items.mech.gates[i].open) this.hostAction('gate', { i });
+  },
+  // The Magpie touched someone: a found fork turns up somewhere else.
+  magpieSteal() {
+    const pick = this.items.pickStolenFork();
+    if (pick) this.hostAction('steal', pick);
+    else this.caption('[the Magpie paws at you... and finds nothing to steal]', null, true);
   },
 
   // Ask to pick something up (see Items.tryClaim).
@@ -226,6 +257,7 @@ const game = {
   step(dt) { update(dt); }, // advance the game by dt seconds (used by automated tests)
 };
 window.ECHO = game;
+game.map = new MineMap(game); // the explored-tunnels map (hold M)
 
 // ---------------------------------------------------------------------
 // Building / clearing a level
@@ -260,6 +292,7 @@ function startAttract(screen = 'title') {
   ui.setFear(0);
   fx.uniforms.uFear.value = 0;
   ui.show(screen === 'title' ? menuScreen() : screen);
+  updateRecordsLine();
 }
 
 // ---------------------------------------------------------------------
@@ -362,7 +395,9 @@ function updateAttract(dt) {
 
 // Start a run. seed = the maze layout (multiplayer: the same for everyone).
 // forkCount = tuning forks to find (8 in big multiplayer groups).
-function newGame(seed, forkCount = CONFIG.goal.forkCount) {
+// opts.daily = playing Today's Mine (same map for everyone today)
+function newGame(seed, forkCount = CONFIG.goal.forkCount, opts = {}) {
+  game.daily = !!opts.daily;
   audio.init();
   audio.resume();
   if (game.items) game.items.dispose();
@@ -371,6 +406,7 @@ function newGame(seed, forkCount = CONFIG.goal.forkCount) {
   game.stats = { time: 0, claps: 0, hunted: 0, forks: 0, forkTotal: forkCount };
   game.pebbles = CONFIG.player.startPebbles;
   game.darts = CONFIG.darts.startWith;
+  game.glows = CONFIG.glowSticks.startWith;
   game.elevatorPowered = false;
   game.noise = 0;
   game.localOut = false;
@@ -394,6 +430,9 @@ function newGame(seed, forkCount = CONFIG.goal.forkCount) {
   if (forkCount > CONFIG.goal.forkCount) setTimeout(() => game.caption(`[a big group — ${forkCount} tuning forks to find this time]`, null, true), 1500);
   ui.setPebbles(game.pebbles);
   ui.setDarts(game.darts);
+  ui.setGlows(game.glows);
+  game.map.reset(game.level);
+  game.mapOpen = false;
   ui.setFear(0);
   const hint = document.getElementById('hint');
   hint.textContent = MOBILE ? 'Tap CLAP to see. Every clap tells it where you are.'
@@ -409,7 +448,9 @@ function newGame(seed, forkCount = CONFIG.goal.forkCount) {
 
 // List the creatures in this run on screen for a few seconds.
 function showWhoIsHere() {
+  const fresh = markSeen(game.creatures.map((c) => c.type)); // add them to the Field Journal
   ui.showSpawnInfo(game.creatures.map((c) => ({
+    fresh: fresh.includes(c.type),
     name: c.sp.name,
     blurb: c.sp.blurb,
     rare: c.type !== 'listener' && CONFIG.species[c.type].chance < CONFIG.ui.rareChance,
@@ -434,16 +475,17 @@ function playerSoundOrigin() {
 
 function clap() {
   if (game.state === 'spectating') { game.net.nextSpectateTarget(); return; }
-  if (game.state !== 'playing' || game.time < game.timers.clapReady) return;
+  if (game.state !== 'playing' || game.player.hidden || game.time < game.timers.clapReady) return;
   game.timers.clapLength = game.difficulty.clapCooldown;
   game.timers.clapReady = game.time + game.timers.clapLength;
   game.stats.claps++;
   vibrate(15);
   playerFx('clap', playerSoundOrigin());
+  game.map.revealFromClap(playerSoundOrigin()); // your clap maps what it lights up
 }
 
 function snap() {
-  if (game.state !== 'playing' || game.time < game.timers.snapReady) return;
+  if (game.state !== 'playing' || game.player.hidden || game.time < game.timers.snapReady) return;
   game.timers.snapReady = game.time + ACT.snapCooldown;
   playerFx('snap', playerSoundOrigin());
 }
@@ -461,7 +503,7 @@ function feetPosition() {
 
 function jump() {
   if (game.state === 'spectating') { game.net.nextSpectateTarget(); return; }
-  if (game.state === 'playing') game.player.jump();
+  if (game.state === 'playing' && !game.player.hidden) game.player.jump();
 }
 
 // Landed after a jump or a drop: the harder, the louder.
@@ -478,11 +520,40 @@ function onFall() {
   vibrate([60, 40, 120]);
 }
 
-// E / PULL: pull a lever if you're next to one, otherwise throw a pebble.
+// E / PULL / HIDE: climb out of a cart, pull a lever, hide in a cart, or throw a pebble.
 function throwOrPull() {
   if (game.state !== 'playing') return;
-  if (game.items.mech.near >= 0) game.items.mech.tryPull(game.items);
+  if (game.player.hidden) leaveCart();
+  else if (game.items.mech.near >= 0) game.items.mech.tryPull(game.items);
+  else if (game.items.nearCart >= 0) enterCart(game.items.nearCart);
   else game.items.throwPebble();
+}
+
+// ---------------------------------------------------------------------
+// Hiding in a mine cart: nothing can catch you, creatures lose track
+// ---------------------------------------------------------------------
+function enterCart(i) {
+  const p = game.player, cart = game.items.carts[i];
+  game.cartExit = p.position.clone();
+  p.hidden = true;
+  p.velocity.set(0, 0, 0);
+  p.position.set(cart.pos.x, 0, cart.pos.z);
+  p.y = -0.75;                       // crouched down inside: eyes just above the rim
+  p.applyCamera();
+  audio.cartCreak();
+  if (CONFIG.hiding.loseTrack && (!game.net || game.net.isHost)) {
+    for (const c of game.creatures) if (c.state === 'HUNT') c.lastHeard = -999; // it lost you
+  }
+  game.caption(MOBILE ? '[you hide in the mine cart — tap EXIT to climb out]' : '[you hide in the mine cart — press E to climb out]', null, true);
+}
+
+function leaveCart() {
+  const p = game.player;
+  p.hidden = false;
+  p.position.copy(game.cartExit);
+  p.y = 0;
+  p.applyCamera();
+  audio.cartCreak();
 }
 
 // A noise made by a player — you or a friend: a pulse of light in their
@@ -517,6 +588,8 @@ function playerFx(kind, pos, s = 1, who = game.myId) {
     audio.crash(pos);
     hear(ACT.fallLoudness);
     game.caption(mine ? '[you slip into a crevice — CRASH]' : `[${game.nameOf(who)} fell into a crevice — {dir}]`, mine ? null : pos, true);
+  } else if (kind === 'glow') {
+    game.items.addGlowStick(pos);    // everyone sees the stick (and it makes no sound)
   } else if (kind === 'dart') {
     audio.dartFire(at);
     hear(CONFIG.darts.fireLoudness);
@@ -600,6 +673,7 @@ function afterJumpscare() {
 
 function gameOver() {
   game.state = 'dead';
+  recordDeath();
   ui.setBlack(false); // fade up from black
   ui.setFear(0);
   fx.uniforms.uFear.value = 0;
@@ -622,6 +696,9 @@ function winGame() {
   fx.uniforms.uFear.value = 0;
   ui.setStats('win', game.stats);
   ui.setTeamResult('win', null);
+  const rec = recordWin(game.difficultyName, game.stats.time, game.daily);
+  const which = game.daily ? "today's mine" : game.difficultyName;
+  ui.setRecord(rec.isRecord ? `NEW RECORD! (${which})` : `BEST (${which}): ${formatTime(rec.best)}`, rec.isRecord);
   input.exitLock();
   setTimeout(() => ui.show('win'), 1200);
 }
@@ -688,6 +765,7 @@ const mpHooks = {
     if (game.state === 'jumpscare') game.pendingEnd = result; // show it after the scare
     else showTeamResult(result);
   },
+  act(msg) { applyHostAction(msg.kind, msg); },
   caughtMe(index = 0) {
     game.localOut = true;
     startJumpscare(game.creatures[index] || game.creature);
@@ -751,9 +829,20 @@ function resume() {
 function updatePlaying(dt) {
   const { dx, dy } = input.consumeMouse();
   game.player.look(dx, dy);
-  game.player.update(dt, input);
+  if (game.player.hidden) game.player.applyCamera(dt, 0); // in a cart: look around, don't move
+  else game.player.update(dt, input);
+  applyQuake(dt);
+  game.map.update(dt);
   updateWorld(dt);
   if (game.state === 'playing') updateHud(dt);
+}
+
+// The Colossus's footsteps make the camera tremble.
+function applyQuake(dt) {
+  if (game.quakeAmount <= 0.001) return;
+  camera.rotation.z += (Math.random() - 0.5) * game.quakeAmount;
+  camera.rotation.x += (Math.random() - 0.5) * game.quakeAmount * 0.5;
+  game.quakeAmount *= Math.exp(-dt * 6);
 }
 
 // Everything that keeps going even while you can't move
@@ -773,20 +862,25 @@ function updateWorld(dt) {
 }
 
 function checkCaught() {
-  const p = game.player.position;
+  const P = game.player, p = P.position;
+  if (P.hidden) return;                                   // safe inside a mine cart
   for (const c of game.creatures) {
     if (c.state === 'STUNNED' || c.feeding > 0) continue; // out cold: it can't grab anyone
-    if (Math.hypot(p.x - c.position.x, p.z - c.position.z) < CONFIG.creature.catchRadius) return startJumpscare(c);
+    if (c.sp.place === 'pit' && P.y < -1 && Math.hypot(p.x - c.position.x, p.z - c.position.z) < 2.5) return startJumpscare(c); // fell into the Deep One's pit
+    if (Math.hypot(p.x - c.position.x, p.z - c.position.z) >= c.catchRadius) continue;
+    if (c.lethal) return startJumpscare(c);
+    c.touch(p);                                           // the Flutter's alarm, the Magpie's theft
   }
 }
 
 function updateHud(dt) {
   const t = game.timers;
   // next to a lever: show "E — PULL LEVER" (mobile: the PEBBLE button says PULL)
-  const nearLever = game.items.mech.near >= 0;
-  ui.setPrompt(nearLever ? (MOBILE ? 'PULL THE LEVER' : 'E — PULL THE LEVER') : '');
+  const nearLever = game.items.mech.near >= 0, nearCart = game.items.nearCart >= 0, hidden = game.player.hidden;
+  const key = MOBILE ? '' : 'E — ';
+  ui.setPrompt(hidden ? `HIDING — ${key}${MOBILE ? 'EXIT' : 'CLIMB OUT'}` : nearLever ? `${key}PULL THE LEVER` : nearCart ? `${key}HIDE IN THE CART` : '');
   if (touch) {
-    touch.setThrowLabel(nearLever ? 'PULL' : 'PEBBLE');
+    touch.setThrowLabel(hidden ? 'EXIT' : nearLever ? 'PULL' : nearCart ? 'HIDE' : 'PEBBLE');
     touch.setDarts(game.darts); // the DART button only shows when you have one
   }
   ui.setCooldown(Math.min(1, 1 - (t.clapReady - game.time) / t.clapLength));
@@ -808,6 +902,7 @@ function frame() {
 // Advance the game by dt seconds, whatever state it is in.
 function update(dt) {
   const s = game.state;
+  updateMapView();
   if (s === 'playing') updatePlaying(dt);
   else if (s === 'title' || s === 'lobby') { game.time += dt; updateAttract(dt); }
   else if (s === 'jumpscare') {
@@ -818,6 +913,42 @@ function update(dt) {
     updateWorld(dt);
     if (game.pausedFrom === 'spectating' && game.net) game.net.followCamera();
   } else if (s === 'won' || s === 'dead') game.time += dt;
+}
+
+// The map: hold M / Tab on a keyboard, or tap MAP on mobile.
+function updateMapView() {
+  const canShow = game.state === 'playing' || game.state === 'spectating';
+  const held = !MOBILE && (input.isDown('KeyM') || input.isDown('Tab'));
+  game.map.setVisible(canShow && (held || game.mapOpen));
+  game.map.draw();
+}
+
+function applyHostAction(kind, d) {
+  if (kind === 'gate') game.items.mech.gnawOpen(d.i);
+  else if (kind === 'steal') game.items.rehideFork(d.i, d.x, d.z);
+}
+
+// ---------------------------------------------------------------------
+// Title screen extras: records, Today's Mine, the Field Journal
+// ---------------------------------------------------------------------
+function updateRecordsLine() {
+  const p = progress(), d = game.difficultyName;
+  const parts = [`Best (${d}): ${formatTime(bestTime(d))}`, `Escapes: ${p.escapes}`, `Caught: ${p.deaths}`];
+  if (dailyBest() !== undefined) parts.push(`Today's mine: ${formatTime(dailyBest())}`);
+  ui.setRecordsLine(parts.join('  ·  '));
+}
+
+function openJournal() {
+  ui.renderJournal(ALL_TYPES().map((type) => {
+    const sp = speciesOf(type);
+    const chance = type === 'listener' ? 1 : sp.chance;
+    return {
+      name: sp.name, blurb: sp.blurb, seen: type === 'listener' || hasSeen(type),
+      odds: type === 'listener' ? 'always there' : `appears in ${Math.round(chance * 100)}% of mines`,
+      rare: chance < CONFIG.ui.rareChance,
+    };
+  }));
+  ui.show('journal');
 }
 
 // ---------------------------------------------------------------------
@@ -834,6 +965,7 @@ function selectDifficulty(name) {
   document.querySelectorAll('[data-diff]').forEach((b) => b.classList.toggle('selected', b.dataset.diff === name));
   document.getElementById('diffHelp').textContent = DIFF_HELP[name];
   if (game.net && game.net.isHost) game.net.sendInfo({ difficulty: name });
+  updateRecordsLine();
 }
 
 const lobby = new Lobby(ui, {
@@ -853,6 +985,9 @@ function wireButtons() {
   on('resumeBtn', resume);
   for (const id of ['quitBtn', 'menuBtn1', 'menuBtn2']) on(id, () => { audio.resume(); startAttract(); });
   on('mpBtn', () => { audio.init(); if (MOBILE) enterFullscreen(); lobby.notice(''); lobby.openMenu(); });
+  on('dailyBtn', () => { lobby.notice(''); if (MOBILE) enterFullscreen(); newGame(dailySeed(), CONFIG.goal.forkCount, { daily: true }); });
+  on('journalBtn', openJournal);
+  on('journalBackBtn', () => ui.show(menuScreen()));
   on('googleBtn', signIn);
   on('guestBtn', () => { account.guest = true; updateAccountBar(); ui.show('title'); });
   setupModeToggle();
@@ -877,7 +1012,9 @@ input.on('clap', clap);
 input.on('snap', snap);
 input.on('throw', throwOrPull);
 input.on('jump', jump);
-input.on('dart', () => { if (game.state === 'playing') game.items.fireDart(); });
+input.on('dart', () => { if (game.state === 'playing' && !game.player.hidden) game.items.fireDart(); });
+input.on('glow', () => { if (game.state === 'playing' && !game.player.hidden) game.items.dropGlowStick(); });
+input.on('map', () => { if (MOBILE) game.mapOpen = !game.mapOpen; }); // keyboards hold M instead
 input.on('pause', () => {
   if (game.state === 'playing' || game.state === 'spectating') pause();
   // ignore the same Esc press that just released the mouse (some browsers send both)

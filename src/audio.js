@@ -344,6 +344,107 @@ export class AudioEngine {
     this.tone(out, { f0: f * 1.004, dur: 2.2, gain: 0.4, attack: 0.3 });
   }
 
+  // ------------------------------------------------------------------
+  // Sounds of the other species
+  // ------------------------------------------------------------------
+  // The Howler: a long, rising, wavering howl.
+  howl(pos) {
+    const ctx = this.ctx, t = this.now, out = this.output(pos, { gain: 1.0, reverb: 1.0 });
+    for (const [f0, detune] of [[180, 0], [182, 6], [360, 3]]) {
+      const o = ctx.createOscillator(), vib = ctx.createOscillator(), vg = ctx.createGain();
+      o.type = 'sawtooth'; o.detune.value = detune;
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f0 * 2.2, t + 1.4);
+      o.frequency.exponentialRampToValueAtTime(f0 * 1.6, t + 2.6);
+      vib.frequency.value = 6; vg.gain.value = f0 * 0.05;
+      vib.connect(vg).connect(o.frequency);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+      const g = this.envelope(t, 0.4, 0.35, 2.4);
+      o.connect(lp).connect(g).connect(out);
+      o.start(t); vib.start(t); o.stop(t + 3); vib.stop(t + 3);
+    }
+  }
+
+  // The Burrower: grinding, crunching rock.
+  dig(pos) {
+    const out = this.output(pos, { gain: 0.7, reverb: 0.4 });
+    for (let i = 0; i < 5; i++) {
+      this.noiseBurst(out, { t: this.now + i * 0.12, type: 'lowpass', f: 300 + Math.random() * 300, dur: 0.1, gain: 0.9 });
+    }
+  }
+
+  // The Flutter: a rapid flapping of wings.
+  flutter(pos) {
+    const out = this.output(pos, { gain: 0.5, reverb: 0.3 });
+    for (let i = 0; i < 8; i++) this.noiseBurst(out, { t: this.now + i * 0.045, f: 900, q: 1.5, dur: 0.03, gain: 0.7 });
+  }
+
+  // The Hound: short, wet sniffs.
+  sniff(pos) {
+    const out = this.output(pos, { gain: 0.45, reverb: 0.2 });
+    for (let i = 0; i < 3; i++) this.noiseBurst(out, { t: this.now + i * 0.16, f: 1800, q: 2, dur: 0.08, attack: 0.03, gain: 0.8 });
+  }
+
+  // The Rattler: a dry, buzzing rattle.
+  rattle(pos) {
+    const out = this.output(pos, { gain: 0.55, reverb: 0.3 });
+    for (let i = 0; i < 14; i++) this.noiseBurst(out, { t: this.now + i * 0.03, f: 5000, q: 6, dur: 0.012, gain: 0.8 });
+  }
+
+  // The Magpie: a chattering, clicking cackle.
+  cackle(pos) {
+    const out = this.output(pos, { gain: 0.6, reverb: 0.6 });
+    for (let i = 0; i < 6; i++) {
+      const t = this.now + i * 0.09;
+      this.tone(out, { t, type: 'square', f0: 1400 + (i % 2) * 500, f1: 900, dur: 0.05, gain: 0.25 });
+    }
+  }
+
+  // The Deep One: slow bubbling from far below.
+  gurgle(pos) {
+    const out = this.output(pos, { gain: 0.6, reverb: 0.9 });
+    for (let i = 0; i < 5; i++) {
+      const t = this.now + i * 0.22 + Math.random() * 0.1;
+      this.tone(out, { t, f0: 90 + Math.random() * 60, f1: 160 + Math.random() * 80, dur: 0.12, gain: 0.5 });
+    }
+  }
+
+  // The Shrieker (and the Flutter's alarm): an awful, wavering scream.
+  alarmScream(pos) {
+    const out = this.output(pos, { gain: 0.9, reverb: 0.9 });
+    this.screech(out, 1.3, 700, 2600);
+    this.screech(out, 1.1, 950, 3100);
+  }
+
+  // The Gnawer: teeth scraping on iron.
+  gnaw(pos) {
+    const out = this.output(pos, { gain: 0.6, reverb: 0.5 });
+    for (let i = 0; i < 6; i++) {
+      this.noiseBurst(out, { t: this.now + i * 0.11, f: 3800 + Math.random() * 1500, q: 8, dur: 0.06, gain: 0.7 });
+    }
+  }
+
+  // The Colossus: a huge, heavy footstep.
+  stomp(pos) {
+    const out = this.output(pos, { gain: 1.0, reverb: 0.8 });
+    this.tone(out, { f0: 60, f1: 25, dur: 0.5, gain: 1.3 });
+    this.noiseBurst(out, { type: 'lowpass', f: 200, dur: 0.4, gain: 1 });
+  }
+
+  // Dropping a glow stick: a soft snap and a fizz.
+  glowSnap() {
+    const out = this.output(null, { gain: 0.3, reverb: 0.2 });
+    this.noiseBurst(out, { f: 2500, q: 3, dur: 0.03, gain: 1 });
+    this.noiseBurst(out, { t: this.now + 0.05, type: 'highpass', f: 5000, dur: 0.4, attack: 0.05, gain: 0.25 });
+  }
+
+  // Climbing into / out of a mine cart: wood and metal creaking.
+  cartCreak() {
+    const out = this.output(null, { gain: 0.35, reverb: 0.3 });
+    const f = this.noiseBurst(out, { f: 600, q: 5, dur: 0.35, attack: 0.05, gain: 0.8 });
+    f.frequency.exponentialRampToValueAtTime(320, this.now + 0.4);
+  }
+
   // Hit by a dart: a short, pained shriek, then a heavy collapse.
   creatureHurt(pos) {
     const out = this.output(pos, { gain: 0.8, reverb: 0.8 });

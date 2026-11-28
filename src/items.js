@@ -2,7 +2,8 @@
 //  ECHO — items.js
 //  Everything you can interact with: tuning forks (the goal), tin cans
 //  (noisy traps), pebbles (distractions), tranquilizer darts (stun the
-//  creature) and the elevator (the exit).
+//  creature), glow sticks (mark your way), mine carts (hide) and the
+//  elevator (the exit).
 // =====================================================================
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
@@ -13,6 +14,7 @@ import { Mechanisms } from './mechanisms.js';
 const G = CONFIG.goal;
 const ACT = CONFIG.actions;
 const D = CONFIG.darts;
+const GS = CONFIG.glowSticks;
 const FORK_NOTES = [392, 440, 494, 523, 587, 659, 698, 784]; // hum pitch of each fork (Hz)
 const flatDist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -36,6 +38,10 @@ export class Items {
     this.powerTimer = -1; // counts down to the elevator powering up (-1 = not yet)
     this.makeElevator();
     this.mech = new Mechanisms(game); // levers, gates and bells
+    this.glowBundles = this.level.glowPickups.map((cell) => this.makeGlowBundle(cell));
+    this.glowSticks = [];             // sticks dropped by players
+    this.carts = this.level.hideCarts.map((cell) => this.makeCart(cell));
+    this.nearCart = -1;               // the cart you're standing next to (-1 = none)
   }
 
   // Helper: an echo object added to the world.
@@ -69,6 +75,7 @@ export class Items {
     if (kind === 'can') return this.cans[i].cooldown <= 0;
     if (kind === 'lever') return this.mech.canClaim(i);
     if (kind === 'dart') return !this.darts[i].taken;
+    if (kind === 'glow') return !this.glowBundles[i].taken;
     if (kind === 'stun') { const c = this.game.creatures[i]; return !!c && c.state !== 'STUNNED'; }
     return false;
   }
@@ -80,6 +87,7 @@ export class Items {
     else if (kind === 'can') this.kickCan(this.cans[i], data.v, data.creep, by);
     else if (kind === 'lever') this.mech.pull(i, by);
     else if (kind === 'dart') this.takeDart(this.darts[i], by);
+    else if (kind === 'glow') this.takeGlowBundle(this.glowBundles[i], by);
     else if (kind === 'stun') this.stunCreature(by, data.from, i);
   }
 
@@ -273,6 +281,140 @@ export class Items {
     g.caption(`[you pick up a tranquilizer dart — ${g.dartHint}]`);
   }
 
+  // ------------------------------------------------------------------
+  // Glow sticks: drop them to mark your way. Silent: creatures can't hear them.
+  // ------------------------------------------------------------------
+  makeGlowBundle(cell) {
+    const pos = this.spotIn(cell, 1.4);
+    const m = this.game.mats;
+    const geom = mergeAll([0, 1, 2].map((i) => new THREE.CylinderGeometry(0.015, 0.015, 0.2, 5)
+      .rotateZ(Math.PI / 2).rotateY(i * 0.5).translate(0, 0.02 + i * 0.03, 0)));
+    const mesh = this.add(geom, { surface: m.glowSurface, line: m.glowLine }, 20);
+    mesh.position.set(pos.x, 0, pos.z);
+    return { pos, mesh, taken: false };
+  }
+
+  updateGlow(dt) {
+    const g = this.game;
+    if (!g.localOut && g.glows < GS.max) {
+      for (const [i, b] of this.glowBundles.entries()) {
+        if (!b.taken && flatDist(g.player.position, b.pos) < 0.9) this.tryClaim('glow', i, b);
+      }
+    }
+    // each stick glows softly now and then (only the ones near you, to save effort)
+    for (const st of this.glowSticks) {
+      if ((st.timer -= dt) > 0) continue;
+      st.timer = GS.pulseEvery;
+      if (st.pos.distanceTo(g.camera.position) < 30) {
+        g.pulses.emit({ origin: st.pos, radius: GS.pulseRadius, color: GS.color, strength: 0.55, fade: 1.6, speed: 6 });
+      }
+    }
+  }
+
+  takeGlowBundle(b, by) {
+    const g = this.game;
+    if (b.taken) return;
+    b.taken = true;
+    g.world.remove(b.mesh);
+    if (by !== g.myId) return;
+    g.glows = Math.min(GS.max, g.glows + GS.perPickup);
+    g.ui.setGlows(g.glows);
+    g.audio.pickup();
+    g.caption(`[you pick up glow sticks — ${g.glowHint}]`);
+  }
+
+  // Called when the player presses G / GLOW.
+  dropGlowStick() {
+    const g = this.game;
+    if (g.glows <= 0) { g.caption('[no glow sticks left]'); return; }
+    g.glows--;
+    g.ui.setGlows(g.glows);
+    g.audio.glowSnap();
+    const p = g.player.position;
+    g.playerFx('glow', new THREE.Vector3(p.x, g.player.y + 0.03, p.z));
+  }
+
+  // A stick on the floor (every player's machine adds it).
+  addGlowStick(pos) {
+    const m = this.game.mats;
+    const mesh = this.add(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 5).rotateZ(Math.PI / 2), { surface: m.glowSurface, line: m.glowLine }, 20);
+    mesh.position.copy(pos);
+    mesh.rotation.y = Math.random() * Math.PI;
+    this.glowSticks.push({ pos: pos.clone(), mesh, timer: 0 });
+    if (this.glowSticks.length > 40) this.game.world.remove(this.glowSticks.shift().mesh); // keep it light
+    this.game.map.markGlow(pos);
+  }
+
+  // ------------------------------------------------------------------
+  // Mine carts: climb in (E) to hide. Nothing can catch you inside.
+  // ------------------------------------------------------------------
+  makeCart(cell) {
+    const pos = this.spotIn(cell, 0.6);
+    const m = this.game.mats;
+    const w = 0.9, l = 1.3, h = 0.7, t = 0.06;
+    const parts = [
+      new THREE.BoxGeometry(w, t, l).translate(0, 0.25, 0),                     // floor
+      new THREE.BoxGeometry(t, h, l).translate(-w / 2, 0.25 + h / 2, 0),        // sides
+      new THREE.BoxGeometry(t, h, l).translate(w / 2, 0.25 + h / 2, 0),
+      new THREE.BoxGeometry(w, h, t).translate(0, 0.25 + h / 2, -l / 2),        // ends
+      new THREE.BoxGeometry(w, h, t).translate(0, 0.25 + h / 2, l / 2),
+    ];
+    for (const [x, z] of [[-0.35, -0.45], [0.35, -0.45], [-0.35, 0.45], [0.35, 0.45]]) {
+      parts.push(new THREE.CylinderGeometry(0.13, 0.13, 0.06, 8).rotateZ(Math.PI / 2).translate(x * 1.35, 0.13, z)); // wheels
+    }
+    const mesh = this.add(mergeAll(parts), { surface: m.surface, line: m.objectLine }, 25);
+    mesh.position.set(pos.x, 0, pos.z);
+    const yaw = Math.floor(this.rng() * 4) * Math.PI / 2;
+    mesh.rotation.y = yaw;
+    const half = Math.abs(Math.sin(yaw)) > 0.5 ? [l / 2, w / 2] : [w / 2, l / 2];
+    this.level.obstacles.push({ minX: pos.x - half[0], maxX: pos.x + half[0], minZ: pos.z - half[1], maxZ: pos.z + half[1] });
+    return { pos, mesh };
+  }
+
+  findNearCart() {
+    const g = this.game;
+    this.nearCart = -1;
+    if (g.localOut || g.player.hidden) return;
+    let best = CONFIG.hiding.reach + 0.6;
+    this.carts.forEach((c, i) => {
+      const d = flatDist(g.player.position, c.pos);
+      if (d < best) { best = d; this.nearCart = i; }
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // The Magpie: a stolen tuning fork turns up somewhere else
+  // ------------------------------------------------------------------
+  // (host / alone) Choose a found fork and a new hiding spot far from everyone.
+  pickStolenFork() {
+    if (this.collected <= 0 || this.game.elevatorPowered) return null;
+    const i = this.forks.findIndex((f) => f.taken);
+    const players = this.game.livePlayers();
+    const lv = this.level;
+    const spots = lv.openCells().filter(([x, z]) => !lv.featureCells.has(`${x},${z}`) &&
+      players.every((p) => Math.hypot(lv.toWorld(x, z).x - p.x, lv.toWorld(x, z).z - p.z) > 25));
+    if (i < 0 || !spots.length) return null;
+    const [x, z] = spots[Math.floor(Math.random() * spots.length)];
+    const w = this.spotIn([x, z], 1.2);
+    return { i, x: w.x, z: w.z };
+  }
+
+  // (every machine) Put fork i back, lying on the floor at x, z.
+  rehideFork(i, x, z) {
+    const f = this.forks[i], g = this.game;
+    if (!f || !f.taken) return;
+    f.taken = false;
+    f.pos.set(x, 0, z);
+    f.top.set(x, 0.35, z);
+    f.mesh.position.set(x, 0.05, z);
+    g.world.add(f.mesh);
+    f.hum = g.audio.ctx ? g.audio.startHum(f.top, f.freq, 0.05) : { stop() {}, updateMuffle() {} };
+    this.collected--;
+    this.powerTimer = -1;
+    g.ui.setForks(this.collected, this.level.forkCount);
+    g.caption('[the Magpie snatched a tuning fork — it\'s hidden somewhere else now]', null, true);
+  }
+
   // Called when the player presses R / DART.
   fireDart() {
     const g = this.game;
@@ -454,6 +596,8 @@ export class Items {
     this.updateCans(dt);
     this.updatePiles();
     this.updateDarts(dt);
+    this.updateGlow(dt);
+    this.findNearCart();
     this.updateThrown(dt);
     this.updateElevator(dt);
     this.mech.update(dt);

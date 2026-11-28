@@ -7,7 +7,7 @@
 import { CONFIG } from './config.js';
 
 const $ = (id) => document.getElementById(id);
-const SCREENS = ['login', 'title', 'pause', 'gameover', 'win', 'mpmenu', 'lobby'];
+const SCREENS = ['login', 'title', 'pause', 'gameover', 'win', 'mpmenu', 'lobby', 'journal'];
 const SOLO_TITLES = { win: 'YOU ESCAPED', gameover: 'IT HEARD YOU' };
 const RING_LENGTH = 2 * Math.PI * 16; // circumference of the cooldown circle (r = 16)
 
@@ -47,7 +47,7 @@ export class UI {
   showSpawnInfo(list) {
     const box = $('spawnInfo');
     box.innerHTML = '<div class="head">IN THE MINE TONIGHT</div>' + list.map((c) =>
-      `<div class="who"><b>${escapeHtml(c.name.toUpperCase())}</b> — ${escapeHtml(c.blurb)}${c.rare ? ' <span class="rare">· RARE</span>' : ''}</div>`).join('');
+      `<div class="who"><b>${escapeHtml(c.name.toUpperCase())}</b> — ${escapeHtml(c.blurb)}${c.rare ? ' <span class="rare">· RARE</span>' : ''}${c.fresh ? ' <span class="rare" style="color:#9dff9d">· NEW</span>' : ''}</div>`).join('');
     box.classList.remove('hidden', 'fade');
     clearTimeout(this.spawnTimer);
     this.spawnTimer = setTimeout(() => box.classList.add('fade'), CONFIG.ui.creatureIntroTime * 1000);
@@ -66,6 +66,29 @@ export class UI {
 
   setForks(n, total) { $('forks').textContent = `TUNING FORKS  ${n}/${total}`; }
   setPebbles(n) { $('pebbles').textContent = `PEBBLES  ${n}`; }
+  setGlows(n) {
+    $('glows').textContent = `GLOW STICKS  ${n}`;
+    $('glows').classList.toggle('has', n > 0);
+  }
+
+  // Win screen: "NEW RECORD!" or your best time.
+  setRecord(text, isNew) {
+    $('winRecord').textContent = text;
+    $('winRecord').classList.toggle('new', !!isNew);
+  }
+
+  // The little records line on the title screen.
+  setRecordsLine(text) { $('records').textContent = text; }
+
+  // The Field Journal: entries = [{ name, blurb, odds, rare, seen }]
+  renderJournal(entries) {
+    const met = entries.filter((e) => e.seen).length;
+    $('journalCount').textContent = `You have met ${met} of ${entries.length} creatures.`;
+    $('journalList').innerHTML = entries.map((e) => e.seen
+      ? `<div class="entry"><b>${escapeHtml(e.name.toUpperCase())}</b><div class="blurb">${escapeHtml(e.blurb)}</div><div class="odds">${escapeHtml(e.odds)}${e.rare ? ' · <span class="rare">RARE</span>' : ''}</div></div>`
+      : `<div class="entry locked"><b>???</b><div class="blurb">not met yet</div><div class="odds">${escapeHtml(e.odds)}${e.rare ? ' · <span class="rare">RARE</span>' : ''}</div></div>`).join('');
+  }
+
   setDarts(n) {
     $('darts').textContent = `DARTS  ${n}`;
     $('darts').classList.toggle('has', n > 0);
