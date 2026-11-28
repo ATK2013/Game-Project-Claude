@@ -76,7 +76,8 @@ their own colour, and the Listener hears all of you.
 4. The host picks a difficulty and clicks **START GAME**.
 
 How it works together:
-- The tuning forks count for the whole team.
+- The tuning forks count for the whole team. With **3 or more players** there are
+  **8 tuning forks** to find instead of 4 (the lobby shows how many).
 - If the Listener catches you, you watch through a friend's eyes (SPACE switches friend).
   After a catch it stands still for a few seconds, which gives the others a chance to run.
 - The game ends when nobody is left in the mine. The team wins if anyone reached the elevator.

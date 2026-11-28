@@ -29,8 +29,10 @@ export function makeRng(seed) {
 }
 
 export class Level {
-  constructor(seed = Math.floor(Math.random() * 1e9)) {
+  // opts.forkCount: how many tuning forks to place (more in big multiplayer groups)
+  constructor(seed = Math.floor(Math.random() * 1e9), { forkCount = CONFIG.goal.forkCount } = {}) {
     this.seed = seed;
+    this.forkCount = forkCount;
     this.rng = makeRng(seed);
     this.size = L.gridSize;
     this.cell = L.cellSize;
@@ -172,7 +174,7 @@ export class Level {
     let cands = this.openCells().filter(([x, z]) =>
       dist[x + z * this.size] >= minPath && !used.has(cellKey(x, z)));
     const forks = [];
-    for (let i = 0; i < CONFIG.goal.forkCount; i++) {
+    for (let i = 0; i < this.forkCount; i++) {
       // score = distance to the nearest already-taken cell (+ bonus for dead ends)
       const scored = cands.map((c) => {
         const near = Math.min(...taken.map((t) => Math.hypot(t[0] - c[0], t[1] - c[1])));

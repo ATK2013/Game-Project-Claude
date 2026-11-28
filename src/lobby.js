@@ -101,6 +101,13 @@ export class Lobby {
 
   setDifficulty(name) { $('lobbyDifficulty').textContent = name.toUpperCase(); }
 
+  // "4 tuning forks to find" (8 once 3 or more players have joined)
+  setForkCount(n) {
+    const G = CONFIG.goal;
+    const more = n > G.forkCount ? '' : ` (${G.groupForkCount} with ${G.groupSize}+ players)`;
+    $('lobbyForks').textContent = `${n} tuning forks to find${more}`;
+  }
+
   copyCode() {
     const code = $('roomCode').textContent;
     const done = () => { $('copyCodeBtn').textContent = 'COPIED!'; setTimeout(() => { $('copyCodeBtn').textContent = 'COPY CODE'; }, 1500); };

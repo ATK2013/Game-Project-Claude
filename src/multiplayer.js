@@ -70,7 +70,7 @@ export class Multiplayer {
     switch (msg.t) {
       case 'players': this.onPlayerList(); break;
       case 'info': this.hooks.lobbyInfo(msg); break;
-      case 'start': this.hooks.start(msg.seed, msg.difficulty); break;
+      case 'start': this.hooks.start(msg.seed, msg.difficulty, msg.forks); break;
       case 'lobby': this.hooks.backToLobby(); break;
       case 'end': if (this.inGame) this.hooks.end(msg); break;
       default: if (this.inGame) this.onGameMessage(msg, from);
@@ -105,11 +105,18 @@ export class Multiplayer {
   // ------------------------------------------------------------------
   sendInfo(info) { if (this.isHost) this.room.send({ t: 'info', ...info }); }
 
+  // More tuning forks for bigger groups (see CONFIG.goal).
+  forkCount() {
+    const G = CONFIG.goal;
+    return this.room.players.length >= G.groupSize ? G.groupForkCount : G.forkCount;
+  }
+
   hostStart(difficulty) {
     const seed = Math.floor(Math.random() * 1e9);
+    const forks = this.forkCount();
     this.room.locked = true;   // nobody can join a running game
-    this.room.send({ t: 'start', seed, difficulty });
-    this.hooks.start(seed, difficulty);
+    this.room.send({ t: 'start', seed, difficulty, forks });
+    this.hooks.start(seed, difficulty, forks);
   }
 
   hostBackToLobby() {

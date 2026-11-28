@@ -181,7 +181,7 @@ export class UI {
       `<div><span>Time</span><b>${time}</b></div>` +
       `<div><span>Claps used</span><b>${stats.claps}</b></div>` +
       `<div><span>Times hunted</span><b>${stats.hunted}</b></div>` +
-      `<div><span>Tuning forks</span><b>${stats.forks}/${CONFIG.goal.forkCount}</b></div>`;
+      `<div><span>Tuning forks</span><b>${stats.forks}/${stats.forkTotal || CONFIG.goal.forkCount}</b></div>`;
   }
 }
 
