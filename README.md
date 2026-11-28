@@ -50,8 +50,10 @@ ECHO detects phones and tablets and switches to **mobile mode** automatically:
 | Left thumb (joystick) | move: a small push creeps (silent), a normal push walks, pushing to the edge runs (loud) |
 | Right thumb | drag to look around |
 | CLAP / SNAP / JUMP | the same as F / Q / Space on a keyboard |
-| PEBBLE (says PULL next to a lever) | the same as E |
+| PEBBLE (says PULL next to a lever, HIDE next to a cart, EXIT while hiding) | the same as E |
 | DART (appears when you have one) | the same as R |
+| GLOW | drop a glow stick (G) |
+| MAP | open or close your map |
 | II | pause |
 
 - Hold the device sideways. The game goes fullscreen and locks to landscape where the browser allows it.
@@ -107,10 +109,14 @@ Rooms then connect the tabs to each other, with no internet needed.
 | F / left click | **clap**: big pulse (~18 m), loud, 1.2 s cooldown |
 | Q / right click | **snap**: small quiet pulse (~5 m) |
 | Space | **jump** over crevices and fallen beams |
-| E | pull a lever when you stand next to one, otherwise throw a pebble (a distraction) |
+| E | pull a lever / hide in a mine cart / climb out, otherwise throw a pebble (a distraction) |
 | R | fire a tranquilizer dart (if you've found one) |
+| G | drop a glow stick (it marks where you've been) |
+| M or Tab (hold) | look at your map of the tunnels you've explored |
 | Esc | pause |
 | Space or F (after being caught) | watch a different friend (multiplayer) |
+
+The mine is **big** (a 39 × 39 maze, about 120 m across), so use your map and glow sticks.
 
 **Goal:** find the 4 humming tuning forks (follow their gold ripples and hum),
 then reach the old elevator at the far end of the mine.
@@ -119,19 +125,44 @@ All keys can be changed in the `keys` section of `src/config.js`.
 
 ### Creatures
 
-The **Listener** is always in the mine. Each run, other creatures may join it:
+The **Listener** is always in the mine. Each run, other creatures may join it. There are
+**18 of them**, so no two runs feel the same (on average about three join the Listener):
 
 | Creature | Chance per run | What it does |
 | --- | --- | --- |
-| **Crawler** | 45% | Knee-high and fast, scuttling on all fours. It hunts by sound like the Listener but hears less far. Rapid little clicks, small red pulses. |
-| **Mimic** | 20% | Barely moves. It **fakes sounds to lure you**: a clap (with a pulse in your colour), footsteps, or a tuning fork's hum (with a gold ripple). Get within 3 m and it lunges, faster than you can run. |
-| **Shade** | 8% | Completely silent: no clicks, no footsteps, no breathing, and its eyes never glow on their own. You only see it when a pulse washes over it. |
+| **Crawler** | 35% | Knee-high and fast, scuttling on all fours. Hunts by sound but hears less far. |
+| **Mimic** | 20% | Barely moves. It **fakes sounds to lure you** (a clap, footsteps, a tuning fork's hum), then lunges when you get close. |
+| **Shade** | 8% · rare | Completely silent, and its eyes never glow. You only see it when a pulse washes over it. |
+| **Howler** | 22% | Tall and thin. Every so often it howls, and the howl lights up the tunnels around it. |
+| **Stalker** | 12% | Slow, but **always knows where the nearest player is**. Keep moving. |
+| **Burrower** | 15% | Digs in straight lines **right through the rock**. Walls don't muffle your sounds for it. |
+| **Flutter** | 30% | A tiny flyer. **Harmless**, but if it touches you it screams, and everything comes running. |
+| **Still One** | 12% | Creeps toward you **only while it hears nothing**. Any sound you make freezes it for 3 s. |
+| **Dangler** | 30% | **Hangs from the ceiling** in a tunnel and never moves. Its eyes glow faintly. Don't walk under it. |
+| **Hound** | 18% | Runs on all fours, sharp ears, but gives up the chase after only 2 s of silence. |
+| **Colossus** | 10% · rare | Huge and slow, with a long reach. **The ground shakes** when it walks near you. |
+| **Lantern** | 20% | Its eyes are always lit, a warm light in the dark. Get close and it lunges. |
+| **Rattler** | 20% | Fast, but rattles constantly, so you always hear it coming. |
+| **Magpie** | 15% | **Steals a tuning fork you've found** and hides it somewhere else, then flees. Harmless otherwise. |
+| **Shrieker** | 25% | Sits still. When it hears you, it screams, and **every creature hears where you are**. |
+| **Double** | 10% · rare | Looks just like a player: a pale figure with no eyes. In multiplayer, is that your friend? |
+| **Gnawer** | 18% | **Chews through closed gates** in a few seconds. Gates won't keep it out. |
+| **Deep One** | 15% | Waits at the bottom of a crevice. Fall into **its** crevice and it's over. Jump carefully. |
 
-When you enter the mine, an **IN THE MINE TONIGHT** list shows for a few seconds which
-creatures are down there this run (rare ones are marked RARE). Darts stun whichever creature
-they hit, and any of them can catch you (the Game Over screen
-says which). The chances, speeds and hearing of each one are in the `species` section of
-`src/config.js`. Set a `chance` to `1` to meet that creature every time, or `0` to remove it.
+When you enter the mine, an **IN THE MINE TONIGHT** list shows which creatures are down there
+this run (rare ones are marked RARE, and creatures you've never met before are marked NEW).
+Darts stun whichever creature they hit. The chances, speeds and hearing of each one are in the
+`species` section of `src/config.js`. Set a `chance` to `1` to meet that creature every time,
+or `0` to remove it. Their special behaviours are in `src/behaviors.js`.
+
+### Field Journal, records and Today's Mine
+- **Field Journal** (title screen): every creature you've met, with what it does and how often it
+  appears. Ones you haven't met yet show as `???`.
+- **Records:** your best escape time for each difficulty, plus how many times you've escaped and
+  been caught, shown on the title screen. Beat your best and the win screen says NEW RECORD!
+- **Today's Mine:** the same map for everyone, all day. Race your friends for the best time.
+
+These are saved in your browser (localStorage).
 
 ### Things in the mine
 - **Crevices:** gaps across a tunnel, marked by the stubs of a broken plank bridge. Jump over
@@ -146,6 +177,14 @@ says which). The chances, speeds and hearing of each one are in the `species` se
   so clap first to see the creature. A hit drops it to its knees for **15 seconds**: it can't
   hear, hunt or catch anyone. With 3 seconds left it starts twitching (that's your warning),
   and when it wakes it heads straight for where the dart came from. A miss is lost.
+- **Mine carts:** press **E** next to one to climb in and hide. Nothing can catch you in
+  there, and anything hunting you loses track. But you can't move, clap or throw while hiding,
+  so pick your moment and press **E** again to climb out.
+- **Glow sticks:** you start with 4 and can find bundles of 2 more (up to 8). Press **G** to
+  drop one: it pulses softly green forever, so you can mark where you've been in the maze.
+  Creatures don't care about them.
+- **Your map:** hold **M** (or Tab) to see the tunnels you've walked through or lit up with a
+  clap, plus forks, levers, gates, carts, glow sticks and the elevator once you've seen them.
 - **Bell levers:** ring an old mine bell far away. It's very loud, so the creature goes to look.
   Use it to lure the creature away. It needs 25 seconds before it works again.
 
@@ -164,8 +203,11 @@ appears, how wide crevices are, and how high you jump are all in `src/config.js`
 | `src/level.js` | random maze generation, collisions, path-finding |
 | `src/player.js` | first-person movement and footsteps |
 | `src/input.js` | keyboard, mouse and pointer lock |
-| `src/creature.js` | the Listener: body, hearing and AI |
-| `src/items.js` | tuning forks, tin cans, pebbles, elevator |
+| `src/creature.js` | creatures: bodies, hearing and the shared AI |
+| `src/behaviors.js` | each species' special tricks: brains, poses, sounds and touches |
+| `src/map.js` | the map of the tunnels you've explored (hold M) |
+| `src/progress.js` | Field Journal, best times and Today's Mine (saved in the browser) |
+| `src/items.js` | tuning forks, tin cans, pebbles, darts, glow sticks, mine carts, elevator |
 | `src/jumpscare.js` | the jumpscare: a silent stare, a lunge, then the face shaking violently across the screen |
 | `src/net.js` | multiplayer rooms and connections (PeerJS, or browser tabs with `?net=local`) |
 | `src/lobby.js` | the "Play with friends" menu and the waiting room |

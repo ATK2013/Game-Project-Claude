@@ -76,7 +76,7 @@ export class Input {
   }
 
   onKeyDown(e) {
-    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
     this.keys.add(e.code);
     if (e.repeat) return;
     const action = KEY_ACTIONS[e.code];

@@ -87,6 +87,7 @@ export class Multiplayer {
       case 'cfx': { const c = this.game.creatures[msg.c || 0]; if (c) c.applyFx(msg.kind, toVec(msg.pos)); break; }
       case 'caught': this.onCaught(msg.id, msg.c || 0); break;
       case 'escaped': this.onEscaped(msg.id); break;
+      case 'act': this.hooks.act(msg); break;
       default: break;
     }
   }
@@ -181,10 +182,20 @@ export class Multiplayer {
     if (this.isHost) this.checkCatches();
   }
 
-  // [x, z, yaw, pitch, creeping?, feet height]
+  // [x, z, yaw, pitch, creeping?, feet height, hiding in a cart?]
   myState() {
     const p = this.game.player;
-    return [round(p.position.x), round(p.position.z), round(p.yaw), round(p.pitch), p.mode === 'creep' ? 1 : 0, round(p.y)];
+    return [round(p.position.x), round(p.position.z), round(p.yaw), round(p.pitch), p.mode === 'creep' ? 1 : 0, round(p.y), p.hidden ? 1 : 0];
+  }
+
+  // Host: something everyone must apply the same way (a gnawed gate, a stolen fork).
+  sendAction(kind, data) { this.room.send({ t: 'act', kind, ...data }); }
+
+  // Is this player (me or a friend) hiding in a mine cart?
+  isHidden(id) {
+    if (id === this.myId) return !!this.game.player.hidden;
+    const r = this.remotes.get(id);
+    return !!(r && r.state && r.state[6]);
   }
 
   // Host: everyone's position + the creature, sent to all friends.
@@ -216,6 +227,12 @@ export class Multiplayer {
     r.yaw = s[2];
     r.pitch = s[3];
     r.creep = !!s[4];
+    const nowHidden = !!s[6];
+    // host: a friend just climbed into a cart — creatures hunting lose track
+    if (this.isHost && nowHidden && !r.hidden && CONFIG.hiding.loseTrack) {
+      for (const c of this.game.creatures) if (c.state === 'HUNT') c.lastHeard = -999;
+    }
+    r.hidden = nowHidden;
   }
 
   // Glide friends' bodies toward their latest known position.
@@ -227,7 +244,7 @@ export class Multiplayer {
       r.avatar.position.copy(r.pos);
       r.avatar.rotation.y = r.yaw;
       r.avatar.scale.y = r.creep ? 0.75 : 1;
-      r.avatar.visible = !r.out;
+      r.avatar.visible = !r.out && !r.hidden; // hidden in a cart: out of sight
     }
   }
 
@@ -256,7 +273,7 @@ export class Multiplayer {
   alivePositions() {
     const out = [];
     for (const [id, st] of this.status) {
-      if (st !== 'alive') continue;
+      if (st !== 'alive' || this.isHidden(id)) continue;
       const pos = id === this.myId ? this.game.player.position : (this.remotes.get(id) || {}).target;
       if (pos) out.push(pos);
     }
@@ -295,9 +312,14 @@ export class Multiplayer {
     this.game.creatures.forEach((c, index) => {
       if (c.feeding > 0 || c.state === 'STUNNED') return;
       for (const [id, st] of this.status) {
-        if (st !== 'alive') continue;
+        if (st !== 'alive' || this.isHidden(id)) continue;      // hiding in a cart: safe
         const pos = id === this.myId ? this.game.player.position : (this.remotes.get(id) || {}).target;
-        if (pos && Math.hypot(pos.x - c.position.x, pos.z - c.position.z) < CONFIG.creature.catchRadius) {
+        if (!pos) continue;
+        const feetY = id === this.myId ? this.game.player.y : pos.y;
+        const inPit = c.sp.place === 'pit' && feetY < -1 && Math.hypot(pos.x - c.position.x, pos.z - c.position.z) < 2.5; // fell into the Deep One's pit
+        const near = Math.hypot(pos.x - c.position.x, pos.z - c.position.z) < c.catchRadius;
+        if (near && !c.lethal && !inPit) { c.touch(pos); continue; } // Flutter alarm / Magpie theft
+        if (inPit || near) {
           this.status.set(id, 'caught');
           c.feed(M.feedTime);        // it stops to "feed" — a chance for the others
           this.room.send({ t: 'caught', id, c: index });

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from './config.js';
 import { makeEchoObject } from './pulse.js';
-import { placeFeatures, addPitCell, cellKey } from './features.js';
+import { placeFeatures, addPitCell, cellKey, corridorAxis } from './features.js';
 
 export const ROCK = 1;
 export const OPEN = 0;
@@ -81,6 +81,8 @@ export class Level {
     this.cans = this.scatter(L.tinCans, dist, 3, used);
     this.pebblePiles = this.scatter(L.pebblePiles, dist, 1, used);
     this.darts = this.scatter(CONFIG.darts.pickups, dist, 4, used); // tranquilizer darts
+    this.hideCarts = this.scatter(L.hideCarts, dist, 3, used);       // mine carts to hide in
+    this.glowPickups = this.scatter(L.glowPickups, dist, 2, used);   // glow-stick bundles
   }
 
   // Classic "recursive backtracker": a random walk that carves tunnels.
@@ -197,14 +199,20 @@ export class Level {
 
   // Roll the dice for each other species; place the ones that appear far
   // from the start and from each other. Returns [{ type, cell }].
+  // sp.place: 'corridor' = a straight tunnel (the Dangler), 'pit' = a crevice (the Deep One).
   placeExtraCreatures(dist) {
-    const minCells = CONFIG.creature.spawnMinDistance / this.cell;
     const taken = [this.creatureSpawn];
     const out = [];
     for (const [type, sp] of Object.entries(CONFIG.species)) {
       if (this.rng() >= sp.chance) continue;
-      const spots = this.openCells().filter(([x, z]) => dist[x + z * this.size] >= minCells &&
-        taken.every(([tx, tz]) => Math.abs(tx - x) + Math.abs(tz - z) >= 4));
+      const minCells = (sp.minDistance || CONFIG.creature.spawnMinDistance) / this.cell;
+      const pitCells = this.pits.map((p) => cellKey(...p.cell));
+      const spots = this.openCells().filter(([x, z]) => {
+        if (sp.place === 'pit') return pitCells.includes(cellKey(x, z));
+        if (sp.place === 'corridor' && (!corridorAxis(this, x, z) || this.featureCells.has(cellKey(x, z)))) return false;
+        return dist[x + z * this.size] >= minCells &&
+          taken.every(([tx, tz]) => Math.abs(tx - x) + Math.abs(tz - z) >= 4);
+      });
       if (!spots.length) continue;
       const cell = this.pick(spots);
       taken.push(cell);

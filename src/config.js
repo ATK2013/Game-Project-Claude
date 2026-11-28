@@ -24,7 +24,7 @@ export const CONFIG = {
   // Echo pulses (the rings of light)
   // ---------------------------------------------------------------
   pulse: {
-    maxPulses: 16,         // how many pulses can exist at once (shader array size)
+    maxPulses: 24,         // how many pulses can exist at once (shader array size)
     speed: 15,             // how fast a ring spreads (m/s)
     fadeTime: 2.0,         // how long a surface keeps glowing after the ring passes
     frontWidth: 0.09,      // thickness of the bright wavefront (in seconds of travel)
@@ -97,6 +97,8 @@ export const CONFIG = {
     snap: ['KeyQ'],        // snap (right mouse button also snaps)
     throw: ['KeyE'],       // throw a pebble, or pull a lever when you stand next to one
     dart: ['KeyR'],        // fire a tranquilizer dart
+    glow: ['KeyG'],        // drop a glow stick
+    map: ['KeyM', 'Tab'],  // hold to look at your map of the tunnels you've explored
     pause: ['Escape'],     // pause
   },
 
@@ -104,7 +106,7 @@ export const CONFIG = {
   // Tranquilizer darts: pick them up, hit the creature, it's out cold
   // ---------------------------------------------------------------
   darts: {
-    pickups: 2,            // darts lying around each mine
+    pickups: 4,            // darts lying around each mine
     startWith: 1,          // darts you start the game with
     max: 3,                // most darts you can carry
     stunTime: 15,          // seconds the creature stays down after a hit
@@ -115,17 +117,45 @@ export const CONFIG = {
   },
 
   // ---------------------------------------------------------------
+  // Glow sticks: drop them (G) to mark your way. Creatures can't hear them.
+  // ---------------------------------------------------------------
+  glowSticks: {
+    startWith: 4,          // glow sticks you start with
+    max: 8,                // most you can carry
+    perPickup: 2,          // sticks in each bundle you find
+    pulseEvery: 2.2,       // seconds between each stick's soft glow
+    pulseRadius: 2.4,      // how far each glow reaches (metres)
+    color: [0.45, 1.0, 0.6], // green
+  },
+
+  // ---------------------------------------------------------------
+  // Hiding in mine carts (press E next to one)
+  // ---------------------------------------------------------------
+  hiding: {
+    reach: 1.3,            // how close you must be to climb in
+    loseTrack: true,       // creatures hunting you lose track when you hide
+  },
+
+  // ---------------------------------------------------------------
+  // Map (hold M): only shows what you've explored or lit with your pulses
+  // ---------------------------------------------------------------
+  map: {
+    exploreRadius: 1,      // cells around you that count as explored as you walk
+    clapReveal: 6,         // a clap reveals open cells this many cells away (in sight)
+  },
+
+  // ---------------------------------------------------------------
   // Map features: things to jump over and levers to pull
   // ---------------------------------------------------------------
   features: {
-    pits: 3,               // crevices across tunnels that you must jump over
+    pits: 7,               // crevices across tunnels that you must jump over
     pitWidth: [1.3, 1.8],  // min/max width in metres (a walking jump clears about 2 m)
     pitDepth: 3,           // how deep they are
     fallTime: 1.4,         // seconds before you climb back out after falling in
-    hurdles: 3,            // fallen beams you must jump over (or climb onto)
+    hurdles: 7,            // fallen beams you must jump over (or climb onto)
     hurdleHeight: 0.55,    // beam height (a jump goes about 0.9 m high)
-    gates: 2,              // iron gates opened by levers (the creature can't pass a closed gate)
-    decoyLevers: 2,        // levers that ring a far-away bell: a loud distraction
+    gates: 4,              // iron gates opened by levers (the creature can't pass a closed gate)
+    decoyLevers: 3,        // levers that ring a far-away bell: a loud distraction
     decoyCooldown: 25,     // seconds before a bell lever can be pulled again
     leverReach: 1.5,       // how close you must be to pull a lever
     gateSpeed: 1.2,        // how fast gates rise and fall (metres per second)
@@ -165,41 +195,108 @@ export const CONFIG = {
   // Other creatures. The Listener is always there; each of these may
   // also appear in a run. chance = how likely (0 = never, 1 = every run).
   // speed / hearing are multipliers on the Listener's values above.
+  // size = body size (1 = as big as the Listener). Optional traits:
+  //   brain    – a special way of thinking (see behaviors.js)
+  //   pose     – how it holds its body: crawl, hang, fly, reach, hulk, tall
+  //   ambient  – a sound it keeps making: { kind, every: [min, max] seconds }
+  //   touch    – what happens when it reaches you if it isn't deadly
+  //   silent   – no clicks, footsteps or breathing
+  //   place    – where it starts: 'any', 'corridor' or 'pit'
   // ---------------------------------------------------------------
   species: {
     crawler: {
-      chance: 0.45,        // a fast, knee-high skittering thing
-      name: 'a Crawler',   // shown on the Game Over screen
-      blurb: 'fast and low to the ground', // shown when you enter the mine
-      size: 0.6,           // body size compared to the Listener (it crawls on all fours)
-      headY: 0.75,         // how high its head is (metres)
-      speed: 1.15,         // a bit faster than the Listener
-      hearing: 0.6,        // but hears less far
-      clickRadius: 6,      // smaller red pulses...
-      clickEvery: 0.55,    // ...but much more often (multiplier on click times)
-      stepLength: 0.45,    // quick little steps
-      eyeSize: 0.6,        // smaller eyes
+      chance: 0.35, name: 'a Crawler', blurb: 'fast and low to the ground',
+      size: 0.6, headY: 0.75, speed: 1.15, hearing: 0.6, pose: 'crawl',
+      clickRadius: 6, clickEvery: 0.55, stepLength: 0.45, eyeSize: 0.6,
     },
     mimic: {
-      chance: 0.2,         // sits still and fakes sounds to lure you in
-      name: 'the Mimic',
-      blurb: 'fakes sounds to lure you in',
-      size: 0.75,
-      speed: 0.45,         // barely moves...
-      hearing: 0.8,
-      mimicEvery: [7, 13], // seconds between fake sounds (a clap, footsteps, a fork's hum)
-      lungeRange: 3,       // ...until you come this close
-      lungeSpeed: 5.2,     // then it lunges, faster than you can run
-      lungeTime: 1.6,      // for this many seconds
+      chance: 0.2, name: 'the Mimic', blurb: 'fakes sounds to lure you in',
+      size: 0.75, speed: 0.45, hearing: 0.8, brain: 'mimic', pose: 'cocked',
+      mimicEvery: [7, 13],                       // seconds between fake sounds
+      lunge: { range: 3, speed: 5.2, time: 1.6 }, // lunges at anyone this close
     },
     shade: {
-      chance: 0.08,        // very rare: completely silent, eyes never glow
-      name: 'the Shade',
-      blurb: 'makes no sound at all',
-      size: 0.9,
-      speed: 0.75,
-      hearing: 0.8,
-      silent: true,        // no clicks, footsteps or breathing
+      chance: 0.08, name: 'the Shade', blurb: 'makes no sound at all',
+      size: 0.9, width: 0.75, speed: 0.75, hearing: 0.8, silent: true,
+    },
+    howler: {
+      chance: 0.22, name: 'the Howler', blurb: 'its howl lights up the whole mine',
+      size: 1.0, width: 0.8, speed: 0.75, hearing: 0.9, pose: 'tall', clickEvery: 1.6,
+      ambient: { kind: 'howl', every: [11, 18] }, // a huge red pulse + an awful howl
+    },
+    stalker: {
+      chance: 0.12, name: 'the Stalker', blurb: 'always knows where you are',
+      size: 0.95, width: 0.65, speed: 1, hearing: 0.5, silent: true, brain: 'stalker',
+      followSpeed: 1.05,                         // slow... but it never stops coming
+    },
+    burrower: {
+      chance: 0.15, name: 'the Burrower', blurb: 'digs straight through the rock',
+      size: 0.7, headY: 0.8, speed: 0.9, hearing: 1.1, pose: 'crawl', brain: 'burrow',
+      wallMuffle: 0, silent: true,               // walls don't muffle sound for it
+      ambient: { kind: 'dig', every: [2.5, 4] },
+    },
+    flutter: {
+      chance: 0.3, name: 'a Flutter', blurb: 'harmless — but it screams for the others',
+      size: 0.28, speed: 2.2, hearing: 0.7, pose: 'fly', brain: 'flutter', silent: true,
+      touch: 'alarm', catchRadius: 1.4,          // finds you -> screeches -> everything comes
+      ambient: { kind: 'flutter', every: [3, 6] },
+    },
+    still: {
+      chance: 0.12, name: 'the Still One', blurb: 'moves only when it hears nothing',
+      size: 0.95, speed: 1, hearing: 1.2, pose: 'reach', brain: 'still', silent: true,
+      creepSpeed: 2.3,                           // how fast it comes while you're quiet
+      freezeTime: 3,                             // any sound you make freezes it this long
+    },
+    dangler: {
+      chance: 0.3, name: 'the Dangler', blurb: 'hangs from the ceiling — look up',
+      size: 0.6, headY: 1.55, speed: 0, hearing: 0.5, pose: 'hang', brain: 'stationary',
+      silent: true, catchRadius: 1.0, place: 'corridor', minDistance: 15, eyeGlow: 0.15,
+      ambient: { kind: 'drip', every: [4, 8] },  // fake water drips
+    },
+    hound: {
+      chance: 0.18, name: 'a Hound', blurb: 'sharp ears, short memory',
+      size: 0.7, headY: 0.85, speed: 1.3, hearing: 1.4, pose: 'crawl', loseTrackTime: 2,
+      clickEvery: 3, stepLength: 0.55, ambient: { kind: 'sniff', every: [2.5, 4.5] },
+    },
+    colossus: {
+      chance: 0.1, name: 'the Colossus', blurb: 'huge, slow, and the ground shakes',
+      size: 1.15, width: 1.45, speed: 0.65, hearing: 0.9, pose: 'hulk', catchRadius: 1.4,
+      stepLength: 1.3, quake: true,              // its steps shake your camera
+    },
+    lantern: {
+      chance: 0.2, name: 'the Lantern', blurb: 'a golden light in the dark — don\'t follow it',
+      size: 0.55, speed: 0.5, hearing: 0.6, brain: 'lantern', silent: true, eyesAlwaysOn: true,
+      lunge: { range: 3.5, speed: 5, time: 1.4 },
+    },
+    rattler: {
+      chance: 0.2, name: 'a Rattler', blurb: 'you\'ll always hear it coming — fast',
+      size: 0.8, speed: 1.25, hearing: 1.0, clickEvery: 2,
+      ambient: { kind: 'rattle', every: [1.2, 2] },
+    },
+    magpie: {
+      chance: 0.15, name: 'the Magpie', blurb: 'steals tuning forks and hides them',
+      size: 0.7, speed: 1.1, hearing: 1.0, pose: 'cocked', touch: 'steal', clickEvery: 1.4,
+      ambient: { kind: 'cackle', every: [8, 14] },
+    },
+    shrieker: {
+      chance: 0.25, name: 'a Shrieker', blurb: 'screams when it hears you, calling the rest',
+      size: 0.95, speed: 0, hearing: 1.3, pose: 'reach', brain: 'shrieker', silent: true, minDistance: 18,
+      alarmCooldown: 8,                          // seconds between screams
+    },
+    double: {
+      chance: 0.1, name: 'the Double', blurb: 'looks just like one of you',
+      size: 1, speed: 0.95, hearing: 1.0, look: 'double', noEyes: true, clickEvery: 99,
+    },
+    gnawer: {
+      chance: 0.18, name: 'a Gnawer', blurb: 'chews through closed gates',
+      size: 0.4, headY: 0.5, speed: 1.2, hearing: 1.1, pose: 'crawl', breaksGates: true,
+      clickEvery: 0.8, clickRadius: 5, stepLength: 0.35, eyeSize: 0.5,
+    },
+    deepone: {
+      chance: 0.15, name: 'the Deep One', blurb: 'waits at the bottom of the crevices',
+      size: 0.9, speed: 0, hearing: 0.4, pose: 'reach', brain: 'stationary', silent: true,
+      place: 'pit', eyeGlow: 0.35,                // falling into ANY crevice is now deadly
+      ambient: { kind: 'gurgle', every: [6, 11] },
     },
   },
 
@@ -217,16 +314,18 @@ export const CONFIG = {
   // Level generation
   // ---------------------------------------------------------------
   level: {
-    gridSize: 23,          // maze size in cells (must be an odd number)
+    gridSize: 39,          // maze size in cells (must be an odd number) — 39 = a really big mine
     cellSize: 3,           // width of one grid cell / tunnel in metres
     wallHeight: 3.2,       // tunnel height
     loopChance: 0.14,      // chance to knock out extra walls (more loops = easier escapes)
-    chambers: 5,           // number of small open chambers
+    chambers: 12,          // number of small open chambers
     wallJitter: 0.16,      // how rough/uneven the walls look (visual only)
     supportChance: 0.3,    // chance of a wooden support frame in a straight tunnel
     crateChance: 0.18,     // chance of crates in a corner
-    tinCans: 12,           // tin cans scattered on the floor
-    pebblePiles: 7,        // piles of pebbles you can pick up
+    tinCans: 26,           // tin cans scattered on the floor
+    pebblePiles: 14,       // piles of pebbles you can pick up
+    hideCarts: 9,          // old mine carts you can hide in (press E next to one)
+    glowPickups: 5,        // bundles of glow sticks lying around
   },
 
   // ---------------------------------------------------------------

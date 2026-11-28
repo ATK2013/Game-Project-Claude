@@ -97,10 +97,12 @@
     #cooldown.ready #cooldownArc { stroke: rgba(200, 245, 255, 0.85); }
     #dot { position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; background: rgba(200, 245, 255, 0.6); border-radius: 50%; }
     .hudbox { position: absolute; bottom: 22px; font-size: 13px; letter-spacing: 0.15em; color: #8fbcc8; text-shadow: 0 0 6px rgba(80, 200, 255, 0.4); }
-    #darts { left: 24px; bottom: 22px; color: #8f9a70; }
+    #glows { left: 24px; bottom: 22px; color: #6f9a7c; }
+    #glows.has { color: #8dffb0; text-shadow: 0 0 6px rgba(80, 255, 140, 0.5); }
+    #darts { left: 24px; bottom: 44px; color: #8f9a70; }
     #darts.has { color: #d6ff6a; text-shadow: 0 0 6px rgba(200, 255, 80, 0.5); }
-    #forks { left: 24px; bottom: 66px; color: var(--gold); text-shadow: 0 0 6px rgba(255, 180, 60, 0.5); }
-    #pebbles { left: 24px; bottom: 44px; }
+    #forks { left: 24px; bottom: 88px; color: var(--gold); text-shadow: 0 0 6px rgba(255, 180, 60, 0.5); }
+    #pebbles { left: 24px; bottom: 66px; }
     #noise { right: 24px; width: 180px; }
     #noise .bar { height: 6px; border: 1px solid #2f5761; margin-top: 6px; }
     #noiseFill { height: 100%; width: 0%; background: #9fe8ff; transition: width 0.08s linear; }
@@ -138,6 +140,27 @@
     body.mobile #spawnInfo { top: 84px; padding: 8px 14px; }
     body.mobile #spawnInfo .head { font-size: 10px; margin-bottom: 4px; }
     body.mobile #spawnInfo .who { font-size: 11px; margin: 1px 0; }
+
+    /* ---------- Map (hold M) ---------- */
+    #mapView { position: fixed; inset: 0; z-index: 16; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.72); pointer-events: none; }
+    #mapCanvas { border: 1px solid rgba(110, 200, 230, 0.35); background: rgba(0, 8, 12, 0.85); }
+    #mapView .legend { margin-top: 8px; font-size: 12px; color: var(--dim); letter-spacing: 0.08em; text-align: center; }
+    #mapView .legend span { margin: 0 6px; }
+    body.mobile #mapView { pointer-events: auto; }
+
+    /* ---------- Field Journal ---------- */
+    #journalList { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; width: min(980px, 94vw); margin: 10px 0 14px; text-align: left; }
+    .entry { border: 1px solid #1d343b; padding: 8px 10px; background: rgba(0, 16, 20, 0.6); }
+    .entry b { color: #ffd0c4; font-weight: normal; letter-spacing: 0.1em; display: block; }
+    .entry .blurb { color: #9fc3cc; font-size: 13px; margin: 3px 0; }
+    .entry .odds { color: var(--dim); font-size: 12px; }
+    .entry .odds .rare { color: #ff6a55; }
+    .entry.locked b { color: #4a5f66; }
+    .entry.locked .blurb { color: #3c4c52; }
+    #records { color: var(--dim); font-size: 12px; margin-top: 4px; letter-spacing: 0.05em; min-height: 15px; }
+    #winRecord { color: var(--gold); letter-spacing: 0.2em; margin: -4px 0 12px; min-height: 18px; }
+    #winRecord.new { color: #9dff9d; text-shadow: 0 0 12px rgba(120,255,120,0.6); }
+    .small-row button { font-size: 12px; padding: 6px 14px; min-width: 0; }
 
     /* ---------- Effects ---------- */
     #flash { position: fixed; inset: 0; opacity: 0; pointer-events: none; z-index: 12; }
@@ -194,9 +217,11 @@
     #tSnap { width: 60px; height: 60px; right: calc(136px + env(safe-area-inset-right)); bottom: 26px; }
     #tThrow { width: 60px; height: 60px; right: calc(46px + env(safe-area-inset-right)); bottom: 140px; font-size: 10px; }
     #tDart { width: 58px; height: 58px; right: calc(116px + env(safe-area-inset-right)); bottom: 196px; font-size: 10px; border-color: rgba(200, 255, 80, 0.5); color: #e2ff9a; }
+    #tGlow { width: 54px; height: 54px; right: calc(190px + env(safe-area-inset-right)); bottom: 200px; font-size: 10px; border-color: rgba(100, 255, 150, 0.5); color: #b8ffcf; }
+    #tMap { width: 50px; height: 50px; right: calc(20px + env(safe-area-inset-right)); top: 54px; font-size: 11px; border-radius: 10px; }
     #tJump { width: 64px; height: 64px; right: calc(150px + env(safe-area-inset-right)); bottom: 104px; }
     #tPause { width: 44px; height: 44px; left: calc(14px + env(safe-area-inset-left)); top: 12px; font-size: 14px; }
-    #touch.spectate #tSnap, #touch.spectate #tThrow, #touch.spectate #tJump, #touch.spectate #tDart, #touch.spectate #stick { display: none; }
+    #touch.spectate #tSnap, #touch.spectate #tThrow, #touch.spectate #tJump, #touch.spectate #tDart, #touch.spectate #tGlow, #touch.spectate #stick { display: none; }
     #stick { position: absolute; width: 0; height: 0; pointer-events: none; }
     #stick::before {
       content: ''; position: absolute; left: -60px; top: -60px; width: 120px; height: 120px; border-radius: 50%;
@@ -221,6 +246,7 @@
     body.mobile #forks { top: 12px; bottom: auto; left: calc(72px + env(safe-area-inset-left)); }
     body.mobile #pebbles { top: 32px; bottom: auto; left: calc(72px + env(safe-area-inset-left)); }
     body.mobile #darts { top: 52px; bottom: auto; left: calc(72px + env(safe-area-inset-left)); }
+    body.mobile #glows { top: 72px; bottom: auto; left: calc(72px + env(safe-area-inset-left)); }
     body.mobile #noise { top: 12px; bottom: auto; right: calc(20px + env(safe-area-inset-right)); width: 140px; }
     body.mobile #captions { bottom: auto; top: 58px; width: min(62vw, 460px); }
     body.mobile .caption { font-size: 12px; padding: 3px 10px; line-height: 1.35; }
@@ -287,8 +313,9 @@
       <b>CLAP</b><span>big echo, very loud</span>
       <b>SNAP</b><span>small echo, quiet</span>
       <b>JUMP</b><span>jump over gaps and beams</span>
-      <b>PEBBLE / PULL</b><span>throw a pebble, or pull a lever</span>
+      <b>PEBBLE / PULL / HIDE</b><span>throw, pull a lever, hide in a cart</span>
       <b>DART</b><span>fire a tranquilizer dart (stuns it)</span>
+      <b>GLOW / MAP</b><span>drop a glow stick / your map</span>
       <b>II</b><span>pause</span>
     </div>
     <div class="controls desktop-only">
@@ -299,8 +326,10 @@
       <b>F / LEFT CLICK</b><span>clap: big echo, very loud</span>
       <b>Q / RIGHT CLICK</b><span>snap: small echo, quiet</span>
       <b>SPACE</b><span>jump over gaps and fallen beams</span>
-      <b>E</b><span>pull a lever / throw a pebble</span>
+      <b>E</b><span>pull a lever / hide in a cart / throw a pebble</span>
       <b>R</b><span>fire a tranquilizer dart (stuns it)</span>
+      <b>G</b><span>drop a glow stick (silent)</span>
+      <b>HOLD M</b><span>map of where you've explored</span>
       <b>ESC</b><span>pause</span>
     </div>
     <div class="pitch" style="margin:0 0 4px">Find the 4 humming tuning forks (8 with 3+ players). Then reach the old elevator. Levers open gates.</div>
@@ -316,10 +345,23 @@
       <button class="big" id="startBtn">ENTER THE MINE</button>
       <button class="big" id="mpBtn">PLAY WITH FRIENDS</button>
     </div>
+    <div class="row small-row">
+      <button id="dailyBtn">TODAY'S MINE</button>
+      <button id="journalBtn">FIELD JOURNAL</button>
+    </div>
+    <div id="records"></div>
     <div id="account"></div>
     <div id="titleNotice"></div>
     <div class="note">🎧 Headphones recommended — you'll need to hear where it is.</div>
     <button id="modeToggle"></button>
+  </div>
+
+  <!-- ===== Field Journal: the creatures you've met ===== -->
+  <div id="journal" class="screen hidden">
+    <h2>FIELD JOURNAL</h2>
+    <div class="pitch" id="journalCount"></div>
+    <div id="journalList"></div>
+    <button id="journalBackBtn">BACK</button>
   </div>
 
   <!-- ===== Multiplayer: create or join a room ===== -->
@@ -396,6 +438,7 @@
     <h2>YOU ESCAPED</h2>
     <div class="pitch">The cage rattles upward. Below you, the clicking fades.</div>
     <div class="stats" id="winStats"></div>
+    <div id="winRecord"></div>
     <div class="team" id="winTeam"></div>
     <div class="row">
       <button id="againBtn" class="solo-only">PLAY AGAIN</button>
@@ -414,6 +457,8 @@
     <button id="tSnap" class="tbtn">SNAP</button>
     <button id="tJump" class="tbtn">JUMP</button>
     <button id="tDart" class="tbtn hidden">DART</button>
+    <button id="tGlow" class="tbtn">GLOW</button>
+    <button id="tMap" class="tbtn">MAP</button>
     <button id="tClap" class="tbtn">CLAP</button>
   </div>
   <div id="rotate"><div class="icon">📱</div><div>TURN YOUR DEVICE SIDEWAYS</div><div class="pitch">ECHO is played in landscape.</div></div>
@@ -433,7 +478,12 @@
     <div class="hudbox" id="forks">TUNING FORKS  0/4</div>
     <div class="hudbox" id="pebbles">PEBBLES  3</div>
     <div class="hudbox" id="darts">DARTS  0</div>
+    <div class="hudbox" id="glows">GLOW STICKS  0</div>
     <div class="hudbox" id="noise">NOISE<div class="bar"><div id="noiseFill"></div></div></div>
+  </div>
+  <div id="mapView" class="hidden">
+    <canvas id="mapCanvas"></canvas>
+    <div class="legend"><span style="color:#e6fbff">▲ you</span><span style="color:#ffc35a">● fork</span><span style="color:#9dff9d">■ elevator</span><span style="color:#ff7a3a">● lever/gate</span><span style="color:#9aa4a8">● cart</span><span style="color:#6dff9a">● glow stick</span><span style="color:#ff6a55">▢ crevice</span></div>
   </div>
   <div id="captions"></div>
   <div id="spawnInfo" class="hidden"></div>
