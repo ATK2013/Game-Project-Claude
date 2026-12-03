@@ -32,7 +32,9 @@ export const CONFIG = {
     surfaceFill: 0.035,     // how much flat surfaces glow (lines always glow more)
     playerColor: [0.50, 0.88, 1.00],   // pale cyan-white (R, G, B from 0 to 1)
     creatureColor: [1.00, 0.10, 0.06], // red
-    forkColor: [1.00, 0.72, 0.30],     // warm gold
+    gemColor: [0.25, 0.52, 1.00],      // sapphire blue (the tuning gems)
+    bellColor: [1.00, 0.72, 0.30],     // warm gold (mine bells)
+    bossColor: [1.00, 0.30, 0.85],     // sickly magenta (the Warden's roar)
     elevatorColor: [0.55, 1.00, 0.55], // pale green
     objectColor: [0.85, 0.85, 0.80],   // white-ish (pebbles, cans)
   },
@@ -274,7 +276,7 @@ export const CONFIG = {
       ambient: { kind: 'rattle', every: [1.2, 2] },
     },
     magpie: {
-      chance: 0.15, name: 'the Magpie', blurb: 'steals tuning forks and hides them',
+      chance: 0.15, name: 'the Magpie', blurb: 'steals tuning gems and hides them',
       size: 0.7, speed: 1.1, hearing: 1.0, pose: 'cocked', touch: 'steal', clickEvery: 1.4,
       ambient: { kind: 'cackle', every: [8, 14] },
     },
@@ -295,8 +297,17 @@ export const CONFIG = {
     deepone: {
       chance: 0.15, name: 'the Deep One', blurb: 'waits at the bottom of the crevices',
       size: 0.9, speed: 0, hearing: 0.4, pose: 'reach', brain: 'stationary', silent: true,
-      place: 'pit', eyeGlow: 0.35,                // falling into ANY crevice is now deadly
+      place: 'pit', eyeGlow: 0.35,                // falling into ITS crevice is deadly
       ambient: { kind: 'gurgle', every: [6, 11] },
+    },
+    // THE MEGA BOSS: never appears by chance (chance 0). It only comes on
+    // the floors listed in CONFIG.boss (on HARD). 3 darts bring it down for good.
+    warden: {
+      chance: 0, name: 'THE WARDEN', blurb: 'the mine\'s keeper — it takes 3 darts to bring it down',
+      size: 1.18, width: 1.9, speed: 0.95, hearing: 1.6, pose: 'hulk', catchRadius: 1.9,
+      eyeSize: 1.7, stepLength: 1.5, quake: true, breaksGates: true, loseTrackTime: 9,
+      ambient: { kind: 'roar', every: [9, 15] },
+      boss: true,
     },
   },
 
@@ -309,6 +320,34 @@ export const CONFIG = {
     hard:   { creatureSpeed: 1.2, hearing: 1.35, clapCooldown: 1.6 },
   },
   defaultDifficulty: 'normal', // which preset is selected on the title screen
+
+  // ---------------------------------------------------------------
+  // Floors: the elevator only goes DOWN. Each floor is a new, deeper mine,
+  // harder than the last. The elevator on the bottom floor takes you out.
+  // Each list has one number per floor (floor 1 first).
+  // ---------------------------------------------------------------
+  floors: {
+    count: 4,                           // the first floor + 3 deeper ones
+    spawnBoost: [1, 1.5, 2.0, 2.6],     // each creature's spawn chance is multiplied by this (up to 100%)
+    speedBoost: [1, 1.08, 1.16, 1.25],  // creatures move this much faster ("hostility")
+    hearingBoost: [1, 1.15, 1.3, 1.45], // ...and hear this much further
+    loseTrackBoost: [1, 1.2, 1.4, 1.6], // ...and keep hunting this much longer before giving up
+    names: ['THE UPPER SHAFTS', 'THE FLOODED DRIFTS', 'THE DEEP SEAM', 'THE BOTTOM'],
+    descendTime: 4,                     // seconds of the elevator ride between floors
+    keepItems: true,                    // carry your darts, pebbles and glow sticks down with you
+  },
+
+  // ---------------------------------------------------------------
+  // The mega boss (the Warden, see species.warden)
+  // ---------------------------------------------------------------
+  boss: {
+    difficulties: ['hard'],  // which difficulty levels it appears on
+    floors: [4],             // which floors it appears on (4 = the bottom)
+    darts: 3,                // dart hits needed to bring it down for good
+    staggerTime: 5,          // seconds it staggers after each hit (before the last one)
+    extraDarts: 3,           // extra darts lying around on its floor
+    minDistance: 30,         // it starts at least this far (metres) from the elevator you arrive in
+  },
 
   // ---------------------------------------------------------------
   // Level generation
@@ -332,14 +371,15 @@ export const CONFIG = {
   // Goal objects
   // ---------------------------------------------------------------
   goal: {
-    forkCount: 4,          // tuning forks to collect
+    // (the tuning gems are called "forks" in the code — their old name)
+    forkCount: 4,          // tuning gems to collect
     groupForkCount: 8,     // ...in a multiplayer room with a bigger group:
-    groupSize: 3,          // this many players or more -> groupForkCount forks
-    forkPulseRadius: 4,    // size of each fork's faint ripple
-    forkPulseInterval: 3.5,// seconds between fork ripples
-    forkPickupDistance: 1.2, // how close you must be to grab a fork
-    forkRingRadius: 12,    // pulse size when a fork is picked up
-    forkRingLoudness: 35,  // how far the creature hears a fork being picked up
+    groupSize: 3,          // this many players or more -> groupForkCount gems
+    forkPulseRadius: 4,    // size of each gem's faint ripple
+    forkPulseInterval: 3.5,// seconds between gem ripples
+    forkPickupDistance: 1.2, // how close you must be to grab a gem
+    forkRingRadius: 12,    // pulse size when a gem is picked up
+    forkRingLoudness: 35,  // how far the creature hears a gem being picked up
     elevatorPulseRadius: 22, // pulse size when the elevator powers up
     elevatorBeaconInterval: 3, // seconds between elevator beacon pulses
     elevatorHumLoudness: 22, // the running elevator keeps making this much noise

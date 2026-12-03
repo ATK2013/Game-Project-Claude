@@ -2,7 +2,7 @@
 //  ECHO — map.js
 //  Hold M (or tap MAP on mobile) to see a map of the mine — but only
 //  the tunnels you've walked through or lit up with your own claps.
-//  It also marks tuning forks you've seen, the elevator, levers, carts
+//  It also marks tuning gems you've seen, the elevator, levers, carts
 //  and your glow sticks.
 // =====================================================================
 import { CONFIG } from './config.js';
@@ -101,7 +101,7 @@ export class MineMap {
       for (const gate of items.mech.gates) if (seenAt(gate.pos)) dot(gate.pos.x, gate.pos.z, gate.open ? 'rgba(160,160,160,0.6)' : '#ff9a50', px * 0.22);
       for (const l of items.mech.levers) if (seenAt(l.pos)) dot(l.pos.x, l.pos.z, '#ff7a3a', px * 0.16);
       for (const c of items.carts) if (seenAt(c.pos)) dot(c.pos.x, c.pos.z, '#9aa4a8', px * 0.22);
-      for (const f of items.forks) if (!f.taken && seenAt(f.pos)) dot(f.pos.x, f.pos.z, '#ffc35a', px * 0.3);
+      for (const f of items.forks) if (!f.taken && seenAt(f.pos)) dot(f.pos.x, f.pos.z, '#4f8dff', px * 0.3);
       const e = items.elevatorPos;
       if (seenAt(e)) {
         const [x, y] = at(e.x, e.z);

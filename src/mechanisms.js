@@ -176,7 +176,7 @@ export class Mechanisms {
     const g = this.game;
     bell.swing = 1;
     g.audio.bell(bell.pos);
-    g.pulses.emit({ origin: bell.pos, radius: 14, color: CONFIG.pulse.forkColor, strength: 1.0 });
+    g.pulses.emit({ origin: bell.pos, radius: 14, color: CONFIG.pulse.bellColor, strength: 1.0 });
     g.emitSound({ pos: bell.pos, loudness: ACT.bellLoudness, fromPlayer: false });
     g.caption('[a bell clangs in the distance — {dir}, {dist}]', bell.pos, true);
   }

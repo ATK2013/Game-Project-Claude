@@ -29,10 +29,14 @@ export function makeRng(seed) {
 }
 
 export class Level {
-  // opts.forkCount: how many tuning forks to place (more in big multiplayer groups)
-  constructor(seed = Math.floor(Math.random() * 1e9), { forkCount = CONFIG.goal.forkCount } = {}) {
+  // opts.forkCount:  how many tuning gems to place (more in big multiplayer groups)
+  // opts.spawnBoost: deeper floors multiply every creature's spawn chance by this
+  // opts.boss:       true = the Warden (the mega boss) is on this floor
+  constructor(seed = Math.floor(Math.random() * 1e9), { forkCount = CONFIG.goal.forkCount, spawnBoost = 1, boss = false } = {}) {
     this.seed = seed;
     this.forkCount = forkCount;
+    this.spawnBoost = spawnBoost;
+    this.hasBoss = boss;
     this.rng = makeRng(seed);
     this.size = L.gridSize;
     this.cell = L.cellSize;
@@ -80,7 +84,8 @@ export class Level {
     this.extraCreatures = this.placeExtraCreatures(reach); // Crawler, Mimic, Shade (maybe)
     this.cans = this.scatter(L.tinCans, dist, 3, used);
     this.pebblePiles = this.scatter(L.pebblePiles, dist, 1, used);
-    this.darts = this.scatter(CONFIG.darts.pickups, dist, 4, used); // tranquilizer darts
+    const darts = CONFIG.darts.pickups + (this.hasBoss ? CONFIG.boss.extraDarts : 0); // more on the Warden's floor
+    this.darts = this.scatter(darts, dist, 4, used);                 // tranquilizer darts
     this.hideCarts = this.scatter(L.hideCarts, dist, 3, used);       // mine carts to hide in
     this.glowPickups = this.scatter(L.glowPickups, dist, 2, used);   // glow-stick bundles
   }
@@ -204,8 +209,11 @@ export class Level {
     const taken = [this.creatureSpawn];
     const out = [];
     for (const [type, sp] of Object.entries(CONFIG.species)) {
-      if (this.rng() >= sp.chance) continue;
-      const minCells = (sp.minDistance || CONFIG.creature.spawnMinDistance) / this.cell;
+      // the boss only comes when this floor asks for it; the others roll their (boosted) chance
+      const chance = sp.boss ? (this.hasBoss ? 1 : 0) : Math.min(1, sp.chance * this.spawnBoost);
+      if (this.rng() >= chance) continue;
+      const minDist = sp.boss ? CONFIG.boss.minDistance : (sp.minDistance || CONFIG.creature.spawnMinDistance);
+      const minCells = minDist / this.cell;
       const pitCells = this.pits.map((p) => cellKey(...p.cell));
       const spots = this.openCells().filter(([x, z]) => {
         if (sp.place === 'pit') return pitCells.includes(cellKey(x, z));

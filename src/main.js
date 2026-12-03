@@ -139,8 +139,8 @@ const mats = {
   line: pulses.makeMaterial('line'),
   points: pulses.makeMaterial('points'),
   objectLine: pulses.makeMaterial('line', { lineBoost: 1.8 }),
-  forkSurface: pulses.makeMaterial('surface', { tint: PC.forkColor, tintMix: 0.7 }),
-  forkLine: pulses.makeMaterial('line', { tint: PC.forkColor, tintMix: 0.7, selfGlow: 0.035, lineBoost: 2 }),
+  forkSurface: pulses.makeMaterial('surface', { tint: PC.gemColor, tintMix: 0.85, selfGlow: 0.02 }),
+  forkLine: pulses.makeMaterial('line', { tint: PC.gemColor, tintMix: 0.85, selfGlow: 0.06, lineBoost: 2.2 }),
   elevatorLine: pulses.makeMaterial('line', { tint: PC.elevatorColor, tintMix: 0.5 }),
   // levers: rusty orange, with a very faint glow so you can spot them up close
   leverSurface: pulses.makeMaterial('surface', { tint: [1, 0.45, 0.2], tintMix: 0.7 }),
@@ -252,6 +252,12 @@ const game = {
     }
     ui.caption(text, important);
   },
+
+  // Floors: the elevator goes down CONFIG.floors.count times before you get out.
+  floor: 1,
+  isLastFloor() { return this.floor >= CONFIG.floors.count; },
+  // The Warden has fallen (runs on every machine, from its 'bossDown' effect).
+  onBossDefeated() { this.stats.boss = 'DEFEATED'; },
 
   win() { winGame(); },
   step(dt) { update(dt); }, // advance the game by dt seconds (used by automated tests)
@@ -393,24 +399,73 @@ function updateAttract(dt) {
   }
 }
 
-// Start a run. seed = the maze layout (multiplayer: the same for everyone).
-// forkCount = tuning forks to find (8 in big multiplayer groups).
+// The maze seed for a floor: floor 1 uses the run's seed itself, deeper
+// floors are worked out from it (so friends and Today's Mine share them too).
+function floorSeed(seed, floor) {
+  return floor === 1 ? seed : (seed + floor * 7919) % 1e9;
+}
+
+// How a floor changes the difficulty: deeper = faster, sharper ears, longer hunts.
+function floorDifficulty(name, floor) {
+  const base = CONFIG.difficulty[name], F = CONFIG.floors, i = floor - 1;
+  return {
+    ...base,
+    creatureSpeed: base.creatureSpeed * (F.speedBoost[i] ?? 1),
+    hearing: base.hearing * (F.hearingBoost[i] ?? 1),
+    loseTrack: F.loseTrackBoost[i] ?? 1,
+  };
+}
+
+// Is the Warden (the mega boss) on this floor?
+function bossOnFloor(floor) {
+  return CONFIG.boss.difficulties.includes(game.difficultyName) && CONFIG.boss.floors.includes(floor);
+}
+
+// Start a run, or the next floor of one.
+// seed = the run's maze seed (multiplayer: the same for everyone).
+// forkCount = tuning gems to find on each floor (8 in big multiplayer groups).
 // opts.daily = playing Today's Mine (same map for everyone today)
+// opts.floor = which floor (1 = a brand new run)
 function newGame(seed, forkCount = CONFIG.goal.forkCount, opts = {}) {
+  const floor = opts.floor || 1, F = CONFIG.floors;
+  if (seed === undefined) seed = Math.floor(Math.random() * 1e9); // a random mine
+  const carry = floor > 1;                 // going deeper in the same run
   game.daily = !!opts.daily;
+  game.floor = floor;
+  game.runSeed = seed;
+  game.forksPerFloor = forkCount;
   audio.init();
   audio.resume();
   if (game.items) game.items.dispose();
-  buildWorld(new Level(seed, { forkCount }));
-  game.difficulty = CONFIG.difficulty[game.difficultyName];
-  game.stats = { time: 0, claps: 0, hunted: 0, forks: 0, forkTotal: forkCount };
-  game.pebbles = CONFIG.player.startPebbles;
-  game.darts = CONFIG.darts.startWith;
-  game.glows = CONFIG.glowSticks.startWith;
+  const boss = bossOnFloor(floor);
+  buildWorld(new Level(floorSeed(seed, floor), { forkCount, spawnBoost: F.spawnBoost[floor - 1] ?? 1, boss }));
+  game.difficulty = floorDifficulty(game.difficultyName, floor);
+  if (opts.retry) {
+    // "RETRY FLOOR N": the same floor again, with what you had when you arrived on it
+    Object.assign(game, game.floorStart.items);
+    game.stats = { ...game.floorStart.stats };
+    game.continued = true;                   // a retried run doesn't count for records
+  } else if (!carry) {
+    game.continued = false;
+    game.stats = { time: 0, claps: 0, hunted: 0, forks: 0, forksDone: 0, forkTotal: 0, floor: 1 };
+    game.pebbles = CONFIG.player.startPebbles;
+    game.darts = CONFIG.darts.startWith;
+    game.glows = CONFIG.glowSticks.startWith;
+  } else if (!F.keepItems) {
+    game.pebbles = CONFIG.player.startPebbles;
+    game.darts = CONFIG.darts.startWith;
+    game.glows = CONFIG.glowSticks.startWith;
+  }
+  game.stats.floor = floor;
+  // remember how you arrived, for "RETRY FLOOR N"
+  game.floorStart = { stats: { ...game.stats }, items: { pebbles: game.pebbles, darts: game.darts, glows: game.glows } };
+  game.stats.forkTotal += forkCount;
+  if (boss) game.stats.boss = 'still down there';
   game.elevatorPowered = false;
   game.noise = 0;
   game.localOut = false;
   game.pendingEnd = null;
+  game.pendingFloor = 0;
   game.player = new Player(camera, game.level);
   game.player.onFootstep = onFootstep;
   game.player.onLand = onLand;
@@ -427,7 +482,9 @@ function newGame(seed, forkCount = CONFIG.goal.forkCount, opts = {}) {
   if (!game.drone) game.drone = audio.startDrone();
   audio.restoreAmbience();
   ui.setForks(0, forkCount);
-  if (forkCount > CONFIG.goal.forkCount) setTimeout(() => game.caption(`[a big group — ${forkCount} tuning forks to find this time]`, null, true), 1500);
+  ui.setFloor(floor, F.count);
+  if (forkCount > CONFIG.goal.forkCount && !carry) setTimeout(() => game.caption(`[a big group — ${forkCount} tuning gems to find this time]`, null, true), 1500);
+  if (boss) setTimeout(() => game.state === 'playing' && game.caption(`[something ENORMOUS is breathing down here... THE WARDEN. It takes ${CONFIG.boss.darts} darts to bring it down]`, null, true), 2500);
   ui.setPebbles(game.pebbles);
   ui.setDarts(game.darts);
   ui.setGlows(game.glows);
@@ -437,7 +494,7 @@ function newGame(seed, forkCount = CONFIG.goal.forkCount, opts = {}) {
   const hint = document.getElementById('hint');
   hint.textContent = MOBILE ? 'Tap CLAP to see. Every clap tells it where you are.'
     : 'Clap (F or click) to see. Every clap tells it where you are.';
-  hint.style.opacity = 1;
+  hint.style.opacity = carry ? 0 : 1;      // the hint is only for the first floor
   ui.show(null);
   showWhoIsHere();
   game.state = 'playing';
@@ -449,12 +506,15 @@ function newGame(seed, forkCount = CONFIG.goal.forkCount, opts = {}) {
 // List the creatures in this run on screen for a few seconds.
 function showWhoIsHere() {
   const fresh = markSeen(game.creatures.map((c) => c.type)); // add them to the Field Journal
+  const head = game.floor === 1 ? 'IN THE MINE TONIGHT'
+    : `FLOOR ${game.floor}: ${CONFIG.floors.names[game.floor - 1] || 'DEEPER'}`;
   ui.showSpawnInfo(game.creatures.map((c) => ({
     fresh: fresh.includes(c.type),
     name: c.sp.name,
     blurb: c.sp.blurb,
+    boss: c.isBoss,
     rare: c.type !== 'listener' && CONFIG.species[c.type].chance < CONFIG.ui.rareChance,
-  })));
+  })), head);
 }
 
 // Multiplayer: everyone starts in the first cell, side by side.
@@ -625,7 +685,7 @@ function nearestCreature() {
   const p = game.player.position;
   let best = null, bestD = Infinity;
   for (const c of game.creatures) {
-    if (c.state === 'STUNNED') continue;
+    if (c.down) continue;
     const d = Math.hypot(c.position.x - p.x, c.position.z - p.z);
     if (d < bestD) { bestD = d; best = c; }
   }
@@ -657,7 +717,7 @@ function startJumpscare(catcher = game.creature) {
   game.caughtBy = catcher.sp.name;
   if (game.state === 'paused') ui.show(null);
   game.state = 'jumpscare';
-  game.stats.forks = game.items.collected;
+  countGems();
   if (!game.net) game.items.dispose(); // alone the world stops; with friends it goes on
   catcher.body.root.visible = false; // its body would block the view of the face
   jumpscare.start(); // the whole sequence lives in jumpscare.js
@@ -668,11 +728,15 @@ function afterJumpscare() {
   for (const c of game.creatures) c.body.root.visible = true;
   ui.setBlack(false);
   if (game.pendingEnd) showTeamResult(game.pendingEnd);
+  else if (game.pendingFloor) { const f = game.pendingFloor; game.pendingFloor = 0; descend(f); }
   else startSpectating('caught');
 }
 
 function gameOver() {
   game.state = 'dead';
+  const retry = document.getElementById('floorRetryBtn');
+  retry.classList.toggle('hidden', game.floor <= 1);
+  retry.textContent = `RETRY FLOOR ${game.floor}`;
   recordDeath();
   ui.setBlack(false); // fade up from black
   ui.setFear(0);
@@ -685,10 +749,16 @@ function gameOver() {
   input.exitLock();
 }
 
+// Gems found over the whole run (every floor so far).
+function countGems() {
+  game.stats.forks = game.stats.forksDone + game.items.collected;
+}
+
 function winGame() {
   if (game.state !== 'playing') return;
+  if (!game.isLastFloor()) return descend(game.floor + 1); // the elevator goes DOWN
   game.state = 'won';
-  game.stats.forks = game.items.collected;
+  countGems();
   game.items.dispose();
   audio.elevatorDoors();
   ui.flash('rgba(190,255,190,0.8)', 1500);
@@ -696,11 +766,47 @@ function winGame() {
   fx.uniforms.uFear.value = 0;
   ui.setStats('win', game.stats);
   ui.setTeamResult('win', null);
-  const rec = recordWin(game.difficultyName, game.stats.time, game.daily);
   const which = game.daily ? "today's mine" : game.difficultyName;
-  ui.setRecord(rec.isRecord ? `NEW RECORD! (${which})` : `BEST (${which}): ${formatTime(rec.best)}`, rec.isRecord);
+  if (game.continued) ui.setRecord('(you retried a floor, so this run doesn\'t count for records)', false);
+  else {
+    const rec = recordWin(game.difficultyName, game.stats.time, game.daily);
+    ui.setRecord(rec.isRecord ? `NEW RECORD! (${which})` : `BEST (${which}): ${formatTime(rec.best)}`, rec.isRecord);
+  }
   input.exitLock();
   setTimeout(() => ui.show('win'), 1200);
+}
+
+// ---------------------------------------------------------------------
+// Going down: the elevator ride between floors
+// ---------------------------------------------------------------------
+function descend(next) {
+  if (game.state === 'descending') return;
+  countGems();
+  game.stats.forksDone = game.stats.forks;   // keep this floor's gems in the total
+  game.state = 'descending';
+  game.items.dispose();
+  if (game.player.hidden) game.player.hidden = false;
+  if (game.net) game.net.endGame();          // everyone's avatars come back on the next floor
+  audio.elevatorDoors();
+  audio.elevatorDescend();
+  ui.setHud(false);
+  ui.setFear(0);
+  fx.uniforms.uFear.value = 0;
+  game.map.setVisible(false);
+  const F = CONFIG.floors, last = next >= F.count;
+  const warn = [];
+  warn.push(last ? 'The bottom. The only way out is the elevator up.' : 'Deeper. More of them, and they\'re angrier.');
+  if (bossOnFloor(next)) warn.push('Something HUGE lives down here.');
+  ui.showFloorCard(`FLOOR ${next} OF ${F.count} — ${F.names[next - 1] || 'DEEPER'}`, warn.join(' '));
+  game.nextFloor = next;
+  game.timers.descend = F.descendTime;
+}
+
+function updateDescending(dt) {
+  game.time += dt;                           // (the ride doesn't count toward your time)
+  if ((game.timers.descend -= dt) > 0) return;
+  game.state = 'loading';
+  newGame(game.runSeed, game.forksPerFloor, { daily: game.daily, floor: game.nextFloor });
 }
 
 // ---------------------------------------------------------------------
@@ -708,10 +814,10 @@ function winGame() {
 // ---------------------------------------------------------------------
 function escapedMultiplayer() {
   game.localOut = true;
-  game.stats.forks = game.items.collected;
+  countGems();
   audio.elevatorDoors();
   ui.flash('rgba(190,255,190,0.8)', 1500);
-  startSpectating('escaped');
+  startSpectating(game.isLastFloor() ? 'escaped' : 'elevator');
 }
 
 function startSpectating(why) {
@@ -734,7 +840,7 @@ function showTeamResult(result) {
   const screen = escaped ? 'win' : 'gameover';
   game.state = escaped ? 'won' : 'dead';
   game.stats.hunted = result.hunted;
-  game.stats.forks = game.items.collected;
+  countGems();
   game.items.dispose();
   ui.setFear(0);
   fx.uniforms.uFear.value = 0;
@@ -766,6 +872,12 @@ const mpHooks = {
     else showTeamResult(result);
   },
   act(msg) { applyHostAction(msg.kind, msg); },
+  // the host says: someone made it into the elevator — everyone goes down
+  // (friends who were caught wake up on the next floor)
+  floor(next) {
+    if (game.state === 'jumpscare') game.pendingFloor = next; // after the scare
+    else descend(next);
+  },
   caughtMe(index = 0) {
     game.localOut = true;
     startJumpscare(game.creatures[index] || game.creature);
@@ -865,7 +977,7 @@ function checkCaught() {
   const P = game.player, p = P.position;
   if (P.hidden) return;                                   // safe inside a mine cart
   for (const c of game.creatures) {
-    if (c.state === 'STUNNED' || c.feeding > 0) continue; // out cold: it can't grab anyone
+    if (c.down || c.feeding > 0) continue;              // out cold: it can't grab anyone
     if (c.sp.place === 'pit' && P.y < -1 && Math.hypot(p.x - c.position.x, p.z - c.position.z) < 2.5) return startJumpscare(c); // fell into the Deep One's pit
     if (Math.hypot(p.x - c.position.x, p.z - c.position.z) >= c.catchRadius) continue;
     if (c.lethal) return startJumpscare(c);
@@ -883,6 +995,8 @@ function updateHud(dt) {
     touch.setThrowLabel(hidden ? 'EXIT' : nearLever ? 'PULL' : nearCart ? 'HIDE' : 'PEBBLE');
     touch.setDarts(game.darts); // the DART button only shows when you have one
   }
+  const boss = game.creatures.find((c) => c.isBoss);   // the Warden's health bar
+  ui.setBoss(boss && !boss.defeated ? boss.bossHitsLeft : null, CONFIG.boss.darts);
   ui.setCooldown(Math.min(1, 1 - (t.clapReady - game.time) / t.clapLength));
   game.noise = Math.max(0, game.noise - CONFIG.ui.noiseDecay * dt);
   ui.setNoise(game.noise);
@@ -912,7 +1026,8 @@ function update(dt) {
   else if (s === 'paused' && game.net) {
     updateWorld(dt);
     if (game.pausedFrom === 'spectating' && game.net) game.net.followCamera();
-  } else if (s === 'won' || s === 'dead') game.time += dt;
+  } else if (s === 'descending') updateDescending(dt);
+  else if (s === 'won' || s === 'dead') game.time += dt;
 }
 
 // The map: hold M / Tab on a keyboard, or tap MAP on mobile.
@@ -942,10 +1057,13 @@ function openJournal() {
   ui.renderJournal(ALL_TYPES().map((type) => {
     const sp = speciesOf(type);
     const chance = type === 'listener' ? 1 : sp.chance;
+    const B = CONFIG.boss;
+    const odds = type === 'listener' ? 'always there'
+      : sp.boss ? `the boss · ${B.difficulties.join('/').toUpperCase()} mode, floor ${B.floors.join(' & ')}`
+        : `appears in ${Math.round(chance * 100)}% of mines (more on deeper floors)`;
     return {
       name: sp.name, blurb: sp.blurb, seen: type === 'listener' || hasSeen(type),
-      odds: type === 'listener' ? 'always there' : `appears in ${Math.round(chance * 100)}% of mines`,
-      rare: chance < CONFIG.ui.rareChance,
+      odds, rare: !sp.boss && chance < CONFIG.ui.rareChance,
     };
   }));
   ui.show('journal');
@@ -957,7 +1075,7 @@ function openJournal() {
 const DIFF_HELP = {
   easy: 'slower creature, weaker hearing, faster clap',
   normal: 'the intended experience',
-  hard: 'faster creature, sharp hearing, slow clap',
+  hard: 'faster creatures, sharp hearing, slow clap — and THE WARDEN waits on the bottom floor',
 };
 
 function selectDifficulty(name) {
@@ -981,6 +1099,7 @@ function wireButtons() {
   selectDifficulty(game.difficultyName);
   on('startBtn', () => { lobby.notice(''); if (MOBILE) enterFullscreen(); newGame(); });
   on('retryBtn', () => newGame());
+  on('floorRetryBtn', () => newGame(game.runSeed, game.forksPerFloor, { daily: game.daily, floor: game.floor, retry: true }));
   on('againBtn', () => newGame());
   on('resumeBtn', resume);
   for (const id of ['quitBtn', 'menuBtn1', 'menuBtn2']) on(id, () => { audio.resume(); startAttract(); });

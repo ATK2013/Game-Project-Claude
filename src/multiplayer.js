@@ -12,14 +12,14 @@
 //
 //  Message types (msg.t):
 //    lobby:   players, info, start, lobby
-//    in game: state, snap, fx, claim, claimed, cfx, caught, escaped, end
+//    in game: state, snap, fx, claim, claimed, cfx, caught, escaped, floor, end
 // =====================================================================
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { makeEchoObject } from './pulse.js';
 
 const M = CONFIG.multiplayer;
-const CREATURE_STATES = ['WANDER', 'INVESTIGATE', 'HUNT', 'STUNNED'];
+const CREATURE_STATES = ['WANDER', 'INVESTIGATE', 'HUNT', 'STUNNED', 'DEFEATED'];
 const round = (v) => Math.round(v * 100) / 100;       // smaller messages
 const toVec = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const toArr = (v) => [round(v.x), round(v.y), round(v.z)];
@@ -73,6 +73,7 @@ export class Multiplayer {
       case 'start': this.hooks.start(msg.seed, msg.difficulty, msg.forks); break;
       case 'lobby': this.hooks.backToLobby(); break;
       case 'end': if (this.inGame) this.hooks.end(msg); break;
+      case 'floor': if (this.inGame) this.hooks.floor(msg.floor); break;
       default: if (this.inGame) this.onGameMessage(msg, from);
     }
   }
@@ -106,7 +107,7 @@ export class Multiplayer {
   // ------------------------------------------------------------------
   sendInfo(info) { if (this.isHost) this.room.send({ t: 'info', ...info }); }
 
-  // More tuning forks for bigger groups (see CONFIG.goal).
+  // More tuning gems for bigger groups (see CONFIG.goal).
   forkCount() {
     const G = CONFIG.goal;
     return this.room.players.length >= G.groupSize ? G.groupForkCount : G.forkCount;
@@ -310,7 +311,7 @@ export class Multiplayer {
   // ------------------------------------------------------------------
   checkCatches() {
     this.game.creatures.forEach((c, index) => {
-      if (c.feeding > 0 || c.state === 'STUNNED') return;
+      if (c.feeding > 0 || c.down) return;
       for (const [id, st] of this.status) {
         if (st !== 'alive' || this.isHidden(id)) continue;      // hiding in a cart: safe
         const pos = id === this.myId ? this.game.player.position : (this.remotes.get(id) || {}).target;
@@ -354,9 +355,17 @@ export class Multiplayer {
     this.checkEnd();
   }
 
-  // Host: when nobody is left in the mine, the game is over for everyone.
+  // Host: when nobody is left in the mine, the floor is over for everyone.
+  // If someone made it into the elevator and there's a deeper floor, everyone
+  // goes down together (caught friends too). Otherwise the game ends.
   checkEnd() {
     if (!this.inGame || [...this.status.values()].includes('alive')) return;
+    if ([...this.status.values()].includes('escaped') && !this.game.isLastFloor()) {
+      const next = this.game.floor + 1;
+      this.room.send({ t: 'floor', floor: next });
+      this.hooks.floor(next);
+      return;
+    }
     const names = (want) => [...this.status].filter(([, s]) => s === want).map(([id]) => this.nameOf(id));
     const msg = { t: 'end', escaped: names('escaped'), caught: names('caught'), hunted: this.game.stats.hunted };
     this.room.send(msg);

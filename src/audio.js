@@ -336,7 +336,7 @@ export class AudioEngine {
     }
   }
 
-  // The Mimic faking a tuning fork's hum.
+  // The Mimic faking a tuning gem's hum.
   fakeHum(pos) {
     const out = this.output(pos, { gain: 0.35, reverb: 0.6 });
     const f = [392, 440, 494, 587][Math.floor(Math.random() * 4)];
@@ -646,6 +646,54 @@ export class AudioEngine {
     this.tone(out, { t: this.now + 1.6, f0: 880, dur: 1.5, gain: 0.3 });
   }
 
+  // Going down to the next floor: cables groaning, a long grinding fall,
+  // then a heavy clunk at the bottom. (Lasts about 4 seconds.)
+  elevatorDescend() {
+    const out = this.output(null, { gain: 0.7, reverb: 0.9 });
+    const t = this.now;
+    const grind = this.noiseBurst(out, { t, type: 'lowpass', f: 500, dur: 3.2, attack: 0.4, gain: 0.7 });
+    grind.frequency.exponentialRampToValueAtTime(140, t + 3.2);
+    for (let i = 0; i < 6; i++) {                                    // cable creaks
+      const c = this.noiseBurst(out, { t: t + 0.3 + i * 0.5, f: 900 + Math.random() * 500, q: 8, dur: 0.25, gain: 0.35 });
+      c.frequency.exponentialRampToValueAtTime(500, t + 0.55 + i * 0.5);
+    }
+    this.tone(out, { t: t + 3.4, f0: 70, f1: 28, dur: 0.6, gain: 1.3 });  // CLUNK
+    this.noiseBurst(out, { t: t + 3.4, type: 'lowpass', f: 300, dur: 0.5, gain: 1 });
+  }
+
+  // The Warden's roar: a huge, low, tearing bellow you feel in your chest.
+  bossRoar(pos) {
+    const ctx = this.ctx, t = this.now, out = this.output(pos, { gain: 1.3, reverb: 1.0 });
+    for (const [f0, detune] of [[55, 0], [56, 9], [110, -7], [82, 4]]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth'; o.detune.value = detune;
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.linearRampToValueAtTime(f0 * 1.5, t + 0.6);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.7, t + 2.4);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+      const g = this.envelope(t, 0.15, 0.5, 2.2);
+      o.connect(lp).connect(g).connect(out);
+      o.start(t); o.stop(t + 2.6);
+    }
+    this.noiseBurst(out, { t, type: 'lowpass', f: 700, dur: 2.2, attack: 0.15, gain: 0.8 });
+  }
+
+  // A dart hits the Warden: an enraged shriek, deeper than the others.
+  bossHurt(pos) {
+    const out = this.output(pos, { gain: 1.0, reverb: 0.9 });
+    this.screech(out, 0.9, 300, 900);
+    this.tone(out, { f0: 90, f1: 40, dur: 0.8, gain: 1.0, type: 'sawtooth' });
+  }
+
+  // The Warden goes down for good: a long dying groan and a crash that shakes the mine.
+  bossDown(pos) {
+    const out = this.output(pos, { gain: 1.2, reverb: 1.0 });
+    this.screech(out, 1.4, 700, 200);
+    this.tone(out, { t: this.now + 0.3, f0: 120, f1: 35, dur: 2.5, gain: 0.8, type: 'sawtooth' });
+    this.tone(out, { t: this.now + 1.6, f0: 60, f1: 20, dur: 1.0, gain: 1.5 });
+    this.noiseBurst(out, { t: this.now + 1.6, type: 'lowpass', f: 250, dur: 1.2, gain: 1.2 });
+  }
+
   // Two low thumps: "lub-dub". volume 0..1
   heartbeat(volume) {
     const out = this.output(null, { gain: volume, reverb: 0.05 });
@@ -690,7 +738,7 @@ export class AudioEngine {
     return { stop: () => { src.stop(); lfo.stop(); } };
   }
 
-  // A steady hum placed in the world (tuning forks, elevator motor).
+  // A steady hum placed in the world (tuning gems, elevator motor).
   startHum(pos, freq, gain = 0.06, type = 'sine') {
     const ctx = this.ctx;
     const out = ctx.createGain();
