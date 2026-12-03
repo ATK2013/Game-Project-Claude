@@ -11,6 +11,7 @@
 //    INVESTIGATE – walks to where it heard a sound, listens, gives up
 //    HUNT        – heard YOU close by; chases your last heard position
 //    STUNNED     – hit by a tranquilizer dart: down for a while, deaf and harmless
+//    DEFEATED    – the Warden (the boss) after its last dart: down for good
 // =====================================================================
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
@@ -18,7 +19,7 @@ import { makeEchoObject } from './pulse.js';
 import { BRAINS, ON_HEAR, POSES, TOUCHES, applySpeciesFx } from './behaviors.js';
 
 const C = CONFIG.creature;
-export const WANDER = 'WANDER', INVESTIGATE = 'INVESTIGATE', HUNT = 'HUNT', STUNNED = 'STUNNED';
+export const WANDER = 'WANDER', INVESTIGATE = 'INVESTIGATE', HUNT = 'HUNT', STUNNED = 'STUNNED', DEFEATED = 'DEFEATED';
 
 const rand = ([min, max]) => min + Math.random() * (max - min);
 
@@ -198,6 +199,7 @@ export class Creature {
     this.lastBreathCaption = -999;
     this.feeding = 0;            // seconds left standing still after a catch
     this.stunLeft = 0;           // seconds left knocked out by a dart
+    this.bossHits = 0;           // the Warden: darts that have hit it so far
     this.sink = 0;               // how far its body has slumped toward the floor
     // multiplayer friends don't run the AI: they copy the host's creature
     this.remote = !!(game.net && !game.net.isHost);
@@ -206,6 +208,11 @@ export class Creature {
   }
 
   get diff() { return this.game.difficulty; }
+  get isBoss() { return !!this.sp.boss; }
+  get bossHitsLeft() { return Math.max(0, CONFIG.boss.darts - this.bossHits); }
+  get defeated() { return this.state === DEFEATED; }
+  // Out of action (can't hear, hunt or catch anyone)?
+  get down() { return this.state === STUNNED || this.state === DEFEATED; }
   cell() { return this.level.toCell(this.position.x, this.position.z); }
   headPosition() {
     const y = this.sp.headY || this.baseY + C.height * 0.88 * this.sp.size;
@@ -249,7 +256,7 @@ export class Creature {
   // ev = { pos, loudness, fromPlayer }
   // ------------------------------------------------------------------
   hear(ev) {
-    if (this.state === STUNNED) return false; // out cold: hears nothing
+    if (this.down) return false;              // out cold: hears nothing
     const dist = Math.hypot(ev.pos.x - this.position.x, ev.pos.z - this.position.z);
     const walls = this.level.rockBetween(this.position, ev.pos);
     const muffle = this.sp.wallMuffle ?? C.wallMuffle;
@@ -304,9 +311,9 @@ export class Creature {
       g.audio.fakeSteps(pos);
       g.caption('[footsteps — {dir}, {dist}]', pos);
     } else if (kind === 'fake-hum') {
-      g.pulses.emit({ origin: pos, radius: CONFIG.goal.forkPulseRadius, color: P.forkColor, strength: 0.7, fade: 1.3 });
+      g.pulses.emit({ origin: pos, radius: CONFIG.goal.forkPulseRadius, color: P.gemColor, strength: 0.7, fade: 1.3 });
       g.audio.fakeHum(pos);
-      g.caption('[a soft metallic hum — {dir}, {dist}]', pos);
+      g.caption('[a soft crystal hum — {dir}, {dist}]', pos);
     } else if (kind === 'lunge') {
       g.audio.creatureScreech(pos);
       g.caption('[something LUNGES out of the dark]', pos, true);
@@ -411,6 +418,7 @@ export class Creature {
 
   // The thinking part: only runs alone or on the multiplayer host.
   updateBrain(dt) {
+    if (this.state === DEFEATED) return 0;
     if (this.state === STUNNED) { this.updateStun(dt); return 0; }
     if (this.feeding > 0) { this.feeding -= dt; return 0; }
     this.updateAmbient(dt);
@@ -485,6 +493,7 @@ export class Creature {
   // Hit by a dart (fromPos = where it was fired from). Multiplayer friends
   // only start a timer for the animation; the host's creature does the rest.
   stun(fromPos) {
+    if (this.isBoss) return this.bossHit(fromPos);
     if (this.remote) { this.stunLeft = CONFIG.darts.stunTime; return; }
     if (this.state === STUNNED) return;
     this.state = STUNNED;
@@ -493,6 +502,22 @@ export class Creature {
     this.path = [];
     this.stunFrom = fromPos ? fromPos.clone() : null;
     this.fx('stunned', this.headPosition());
+  }
+
+  // The Warden shrugs off a single dart: each hit only makes it stagger for a
+  // few seconds. The last one (CONFIG.boss.darts) brings it down for good.
+  // (Runs on every machine, so everyone's health bar agrees.)
+  bossHit(fromPos) {
+    if (this.defeated) return;
+    this.bossHits++;
+    const last = this.bossHits >= CONFIG.boss.darts;
+    this.stunLeft = last ? Infinity : CONFIG.boss.staggerTime;
+    if (this.remote) return;                  // the host sends the state and effects
+    this.state = last ? DEFEATED : STUNNED;
+    this.stirred = true;                      // no "it's waking up" warning: it's too angry
+    this.path = [];
+    this.stunFrom = fromPos ? fromPos.clone() : null;
+    this.fx(last ? 'bossDown' : 'bossHit', this.headPosition());
   }
 
   updateStun(dt) {
@@ -535,7 +560,7 @@ export class Creature {
   think(dt) {
     const arrived = this.path.length === 0;
     if (this.state === HUNT) {
-      if (this.game.time - this.lastHeard > (this.sp.loseTrackTime || C.loseTrackTime)) this.loseTrack();
+      if (this.game.time - this.lastHeard > (this.sp.loseTrackTime || C.loseTrackTime) * (this.diff.loseTrack || 1)) this.loseTrack();
     } else if (this.state === INVESTIGATE) {
       if (arrived && (this.linger -= dt) <= 0) this.state = WANDER;
     } else if (arrived) {
@@ -606,8 +631,9 @@ export class Creature {
     this.howling = Math.max(0, this.howling - dt);
     if (b.simple) { this.animateSimple(dt, moved); return; } // the Double
     // slump to the floor when stunned, get back up afterwards
-    const down = this.state === STUNNED;
-    this.sink += ((down ? -0.85 : 0) - this.sink) * Math.min(1, dt * (down ? 5 : 2));
+    const down = this.down;
+    const sinkTo = this.state === DEFEATED ? -1.6 : -0.85;     // the defeated Warden sprawls flat
+    this.sink += ((down ? sinkTo : 0) - this.sink) * Math.min(1, dt * (down ? 5 : 2));
     if (down) { this.animateStunned(dt); return; }
     this.walkPhase += moved * 2.2;
     const s = Math.sin(this.walkPhase);
@@ -674,6 +700,7 @@ export class Creature {
   // Eyes: faint glow when near you (stronger when hunting), a flare after
   // each click, and blinks — except while hunting: then it never blinks.
   updateEyes(dt) {
+    if (this.state === DEFEATED) { this.eyeMat.uniforms.uOpen.value = 0; return; }
     if (this.state === STUNNED) {
       // eyes shut; they flicker open as it starts to wake
       const flicker = this.stunLeft < 3 && Math.random() < 0.25;
@@ -704,6 +731,7 @@ export class Creature {
 
   // Close by, you can hear it breathe. Slow, wet, rattling breaths.
   updateBreathing(dt) {
+    if (this.state === DEFEATED) return;
     if (this.sp.silent || this.sp.lunge || this.sp.look === 'double') return;
     const d = this.distanceToPlayer();
     if (d > C.breathDistance || (this.breathTimer -= dt) > 0) return;

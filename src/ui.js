@@ -1,6 +1,6 @@
 // =====================================================================
 //  ECHO — ui.js
-//  HUD (cooldown ring, forks, pebbles, noise meter), captions,
+//  HUD (cooldown ring, gems, pebbles, noise meter), captions,
 //  screen overlays and red flash / fear vignette effects.
 //  All the HTML lives in index.html; this file just updates it.
 // =====================================================================
@@ -39,15 +39,17 @@ export class UI {
     if (name !== null) {
       this.captionBox.innerHTML = '';
       this.hideSpawnInfo();
+      this.hideFloorCard();
     }
   }
 
   // "IN THE MINE TONIGHT": which creatures are in this run.
-  // list = [{ name, blurb, rare }]. Fades out after a few seconds.
-  showSpawnInfo(list) {
+  // list = [{ name, blurb, rare, fresh, boss }]. head = the title line.
+  // Fades out after a few seconds.
+  showSpawnInfo(list, head = 'IN THE MINE TONIGHT') {
     const box = $('spawnInfo');
-    box.innerHTML = '<div class="head">IN THE MINE TONIGHT</div>' + list.map((c) =>
-      `<div class="who"><b>${escapeHtml(c.name.toUpperCase())}</b> — ${escapeHtml(c.blurb)}${c.rare ? ' <span class="rare">· RARE</span>' : ''}${c.fresh ? ' <span class="rare" style="color:#9dff9d">· NEW</span>' : ''}</div>`).join('');
+    box.innerHTML = `<div class="head">${escapeHtml(head)}</div>` + list.map((c) =>
+      `<div class="who${c.boss ? ' boss' : ''}"><b>${escapeHtml(c.name.toUpperCase())}</b> — ${escapeHtml(c.blurb)}${c.boss ? ' <span class="rare bosstag">· BOSS</span>' : c.rare ? ' <span class="rare">· RARE</span>' : ''}${c.fresh ? ' <span class="rare" style="color:#9dff9d">· NEW</span>' : ''}</div>`).join('');
     box.classList.remove('hidden', 'fade');
     clearTimeout(this.spawnTimer);
     this.spawnTimer = setTimeout(() => box.classList.add('fade'), CONFIG.ui.creatureIntroTime * 1000);
@@ -64,7 +66,28 @@ export class UI {
     $('cooldown').classList.toggle('ready', fraction >= 1);
   }
 
-  setForks(n, total) { $('forks').textContent = `TUNING FORKS  ${n}/${total}`; }
+  // "FLOOR 2/4" in the corner
+  setFloor(n, total) { $('floor').textContent = `FLOOR ${n}/${total}`; }
+
+  // The Warden's health bar at the top: one block per dart still needed.
+  // left = null hides it.
+  setBoss(left, total) {
+    const bar = $('bossBar');
+    bar.classList.toggle('hidden', left === null);
+    if (left === null) return;
+    const html = `THE WARDEN <span class="pips">${'◆'.repeat(left)}<span class="gone">${'◇'.repeat(total - left)}</span></span>`;
+    if (bar.innerHTML !== html) bar.innerHTML = html;
+  }
+
+  // The black card shown while the elevator goes down to the next floor.
+  showFloorCard(title, sub) {
+    $('floorTitle').textContent = title;
+    $('floorSub').textContent = sub;
+    $('floorCard').classList.remove('hidden');
+  }
+  hideFloorCard() { $('floorCard').classList.add('hidden'); }
+
+  setForks(n, total) { $('forks').textContent = `TUNING GEMS  ${n}/${total}`; }
   setPebbles(n) { $('pebbles').textContent = `PEBBLES  ${n}`; }
   setGlows(n) {
     $('glows').textContent = `GLOW STICKS  ${n}`;
@@ -136,7 +159,7 @@ export class UI {
 
   // Multiplayer: the line at the top while you watch a friend.
   setSpectate(why, name) {
-    const head = why === 'caught' ? 'YOU WERE CAUGHT' : 'YOU ESCAPED';
+    const head = why === 'caught' ? 'YOU WERE CAUGHT' : why === 'elevator' ? 'IN THE ELEVATOR' : 'YOU ESCAPED';
     const who = name ? `watching ${name}` : 'waiting for the others…';
     const keys = document.body.classList.contains('mobile') ? 'NEXT: next player · II: menu' : 'SPACE: next player · ESC: menu';
     const html = `${head} — ${who}<small>${keys}</small>`;
@@ -204,7 +227,9 @@ export class UI {
       `<div><span>Time</span><b>${time}</b></div>` +
       `<div><span>Claps used</span><b>${stats.claps}</b></div>` +
       `<div><span>Times hunted</span><b>${stats.hunted}</b></div>` +
-      `<div><span>Tuning forks</span><b>${stats.forks}/${stats.forkTotal || CONFIG.goal.forkCount}</b></div>`;
+      `<div><span>Tuning gems</span><b>${stats.forks}/${stats.forkTotal || CONFIG.goal.forkCount}</b></div>` +
+      `<div><span>Deepest floor</span><b>${stats.floor || 1}/${CONFIG.floors.count}</b></div>` +
+      (stats.boss ? `<div><span>The Warden</span><b>${stats.boss}</b></div>` : '');
   }
 }
 

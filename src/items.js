@@ -1,6 +1,7 @@
 // =====================================================================
 //  ECHO — items.js
-//  Everything you can interact with: tuning forks (the goal), tin cans
+//  Everything you can interact with: tuning gems (the goal — called
+//  "forks" in the code, their old name), tin cans
 //  (noisy traps), pebbles (distractions), tranquilizer darts (stun the
 //  creature), glow sticks (mark your way), mine carts (hide) and the
 //  elevator (the exit).
@@ -15,7 +16,7 @@ const G = CONFIG.goal;
 const ACT = CONFIG.actions;
 const D = CONFIG.darts;
 const GS = CONFIG.glowSticks;
-const FORK_NOTES = [392, 440, 494, 523, 587, 659, 698, 784]; // hum pitch of each fork (Hz)
+const FORK_NOTES = [392, 440, 494, 523, 587, 659, 698, 784]; // hum pitch of each gem (Hz)
 const flatDist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Items {
@@ -76,7 +77,7 @@ export class Items {
     if (kind === 'lever') return this.mech.canClaim(i);
     if (kind === 'dart') return !this.darts[i].taken;
     if (kind === 'glow') return !this.glowBundles[i].taken;
-    if (kind === 'stun') { const c = this.game.creatures[i]; return !!c && c.state !== 'STUNNED'; }
+    if (kind === 'stun') { const c = this.game.creatures[i]; return !!c && !c.down; }
     return false;
   }
 
@@ -92,20 +93,20 @@ export class Items {
   }
 
   // ------------------------------------------------------------------
-  // Tuning forks
+  // Tuning gems: blue crystals floating above carved stone pedestals
   // ------------------------------------------------------------------
   makeFork(cell, i) {
     const pos = this.spotIn(cell, 1.0);
     const m = this.game.mats;
-    // a little stone pedestal so the fork sits at waist height
-    const pedestal = new THREE.BoxGeometry(0.36, 0.8, 0.36).translate(pos.x, 0.4, pos.z);
-    this.add(pedestal, { surface: m.surface, line: m.line });
-    this.level.obstacles.push({ minX: pos.x - 0.18, maxX: pos.x + 0.18, minZ: pos.z - 0.18, maxZ: pos.z + 0.18 });
-    const fork = this.add(buildForkGeometry(), { surface: m.forkSurface, line: m.forkLine }, 20);
-    fork.position.set(pos.x, 0.8, pos.z);
+    // a carved stone pedestal (base, column, cap) so the gem floats at waist height
+    this.add(buildPedestalGeometry(pos), { surface: m.surface, line: m.line });
+    this.level.obstacles.push({ minX: pos.x - 0.27, maxX: pos.x + 0.27, minZ: pos.z - 0.27, maxZ: pos.z + 0.27 });
+    const gem = this.add(buildGemGeometry(), { surface: m.forkSurface, line: m.forkLine }, 20);
+    gem.position.set(pos.x, PEDESTAL_GEM_Y, pos.z);
     const top = new THREE.Vector3(pos.x, 1.1, pos.z);
     return {
-      pos, top, mesh: fork, taken: false, freq: FORK_NOTES[i % FORK_NOTES.length],
+      pos, top, mesh: gem, taken: false, freq: FORK_NOTES[i % FORK_NOTES.length],
+      gemY: PEDESTAL_GEM_Y,           // the height it floats at (it bobs around this)
       timer: Math.random() * G.forkPulseInterval,
       hum: this.game.audio.startHum(top, FORK_NOTES[i % FORK_NOTES.length], 0.05),
     };
@@ -115,10 +116,11 @@ export class Items {
     const player = this.game.player.position;
     for (const [i, f] of this.forks.entries()) {
       if (f.taken) continue;
-      f.mesh.rotation.y += dt * 0.8;
+      f.mesh.rotation.y += dt * 0.8;                                   // slowly spins...
+      f.mesh.position.y = f.gemY + Math.sin(this.game.time * 1.7 + i) * 0.04; // ...and bobs
       if ((f.timer -= dt) <= 0) {
         f.timer = G.forkPulseInterval;
-        this.game.pulses.emit({ origin: f.top, radius: G.forkPulseRadius, color: CONFIG.pulse.forkColor, strength: 0.7, fade: 1.3 });
+        this.game.pulses.emit({ origin: f.top, radius: G.forkPulseRadius, color: CONFIG.pulse.gemColor, strength: 0.7, fade: 1.3 });
       }
       if (!this.game.localOut && flatDist(player, f.pos) < G.forkPickupDistance) this.tryClaim('fork', i, f);
     }
@@ -133,9 +135,9 @@ export class Items {
     this.collected++;
     const g = this.game, mine = by === g.myId;
     g.audio.forkRing(f.top, f.freq);
-    g.pulses.emit({ origin: f.top, radius: G.forkRingRadius, color: CONFIG.pulse.forkColor, strength: 1.2 });
+    g.pulses.emit({ origin: f.top, radius: G.forkRingRadius, color: CONFIG.pulse.gemColor, strength: 1.2 });
     g.emitSound({ pos: f.top, loudness: G.forkRingLoudness, fromPlayer: true, mine });
-    const who = mine ? 'a tuning fork rings out' : `${g.nameOf(by)} found a tuning fork`;
+    const who = mine ? 'the tuning gem chimes in your hand' : `${g.nameOf(by)} found a tuning gem`;
     const total = this.level.forkCount;
     g.caption(`[${who} — ${this.collected}/${total}]`, null, true);
     g.ui.setForks(this.collected, total);
@@ -151,7 +153,7 @@ export class Items {
     const nearest = left.reduce((a, b) => (flatDist(player, a.pos) < flatDist(player, b.pos) ? a : b));
     if (flatDist(player, nearest.pos) > 15) return;
     this.lastHumCaption = this.game.time;
-    this.game.caption('[a soft metallic hum — {dir}, {dist}]', nearest.top);
+    this.game.caption('[a soft crystal hum — {dir}, {dist}]', nearest.top);
   }
 
   // ------------------------------------------------------------------
@@ -383,9 +385,9 @@ export class Items {
   }
 
   // ------------------------------------------------------------------
-  // The Magpie: a stolen tuning fork turns up somewhere else
+  // The Magpie: a stolen tuning gem turns up somewhere else
   // ------------------------------------------------------------------
-  // (host / alone) Choose a found fork and a new hiding spot far from everyone.
+  // (host / alone) Choose a found gem and a new hiding spot far from everyone.
   pickStolenFork() {
     if (this.collected <= 0 || this.game.elevatorPowered) return null;
     const i = this.forks.findIndex((f) => f.taken);
@@ -399,20 +401,21 @@ export class Items {
     return { i, x: w.x, z: w.z };
   }
 
-  // (every machine) Put fork i back, lying on the floor at x, z.
+  // (every machine) Put gem i back, lying on the floor at x, z.
   rehideFork(i, x, z) {
     const f = this.forks[i], g = this.game;
     if (!f || !f.taken) return;
     f.taken = false;
     f.pos.set(x, 0, z);
     f.top.set(x, 0.35, z);
-    f.mesh.position.set(x, 0.05, z);
+    f.gemY = 0.3;                     // it hovers just above the floor now
+    f.mesh.position.set(x, f.gemY, z);
     g.world.add(f.mesh);
     f.hum = g.audio.ctx ? g.audio.startHum(f.top, f.freq, 0.05) : { stop() {}, updateMuffle() {} };
     this.collected--;
     this.powerTimer = -1;
     g.ui.setForks(this.collected, this.level.forkCount);
-    g.caption('[the Magpie snatched a tuning fork — it\'s hidden somewhere else now]', null, true);
+    g.caption('[the Magpie snatched a tuning gem — it\'s hidden somewhere else now]', null, true);
   }
 
   // Called when the player presses R / DART.
@@ -442,6 +445,7 @@ export class Items {
   dartTarget(o, d) {
     let best = null;
     this.game.creatures.forEach((c, index) => {
+      if (c.defeated) return;                             // the fallen Warden: darts fly over it
       const dist = this.dartHitsCreature(c, o, d);
       if (dist >= 0 && (!best || dist < best.dist)) best = { index, dist };
     });
@@ -563,7 +567,9 @@ export class Items {
     g.pulses.emit({ origin: pos, radius: G.elevatorPulseRadius, color: CONFIG.pulse.elevatorColor, strength: 1.4 });
     g.emitSound({ pos, loudness: 999, fromPlayer: false }); // heard everywhere
     g.mats.elevatorLine.uniforms.uSelfGlow.value = 0.05;
-    g.caption('[a heavy CLANK echoes — the old elevator has power. GET TO IT]', pos, true);
+    g.caption(g.isLastFloor()
+      ? '[a heavy CLANK echoes — the old elevator has power. It goes UP. GET TO IT]'
+      : '[a heavy CLANK echoes — the old elevator has power. It only goes DOWN...]', pos, true);
   }
 
   updateElevator(dt) {
@@ -573,7 +579,7 @@ export class Items {
     if (!g.elevatorPowered) {
       if (!g.localOut && dist < 2 && g.time - this.lastElevatorHint > 8) {
         this.lastElevatorHint = g.time;
-        g.caption(`[the elevator is dead — it needs all ${this.level.forkCount} tuning forks]`);
+        g.caption(`[the elevator is dead — it needs all ${this.level.forkCount} tuning gems]`);
       }
       return;
     }
@@ -620,13 +626,25 @@ export class Items {
 // Geometry builders
 // ---------------------------------------------------------------------
 
-// A tuning fork: handle + U-shaped prongs.
-function buildForkGeometry() {
+const PEDESTAL_GEM_Y = 1.08; // how high a gem floats above its pedestal (centre of the gem)
+
+// A tuning gem: a tall, faceted crystal (two pointed pyramids, base to base)
+// with a thin band of smaller facets around its middle.
+function buildGemGeometry() {
   const parts = [
-    new THREE.CylinderGeometry(0.018, 0.018, 0.16, 6).translate(0, 0.08, 0),
-    new THREE.BoxGeometry(0.13, 0.03, 0.03).translate(0, 0.17, 0),
-    new THREE.BoxGeometry(0.025, 0.3, 0.025).translate(-0.052, 0.33, 0),
-    new THREE.BoxGeometry(0.025, 0.3, 0.025).translate(0.052, 0.33, 0),
+    new THREE.OctahedronGeometry(0.15, 0).scale(0.85, 1.5, 0.85),          // the crystal
+    new THREE.CylinderGeometry(0.1, 0.1, 0.03, 8).rotateY(Math.PI / 8),  // the girdle band
+  ];
+  return mergeAll(parts);
+}
+
+// The stone pedestal a gem floats above: a wide base, a column and a cap.
+function buildPedestalGeometry(p) {
+  const parts = [
+    new THREE.BoxGeometry(0.54, 0.12, 0.54).translate(p.x, 0.06, p.z),
+    new THREE.CylinderGeometry(0.13, 0.17, 0.58, 8).translate(p.x, 0.41, p.z),
+    new THREE.BoxGeometry(0.42, 0.1, 0.42).translate(p.x, 0.75, p.z),
+    new THREE.CylinderGeometry(0.12, 0.16, 0.04, 8).translate(p.x, 0.82, p.z), // the little dish
   ];
   return mergeAll(parts);
 }

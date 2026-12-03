@@ -78,11 +78,13 @@ their own colour, and the Listener hears all of you.
 4. The host picks a difficulty and clicks **START GAME**.
 
 How it works together:
-- The tuning forks count for the whole team. With **3 or more players** there are
-  **8 tuning forks** to find instead of 4 (the lobby shows how many).
+- The tuning gems count for the whole team. With **3 or more players** there are
+  **8 tuning gems** to find on each floor instead of 4 (the lobby shows how many).
 - If the Listener catches you, you watch through a friend's eyes (SPACE switches friend).
   After a catch it stands still for a few seconds, which gives the others a chance to run.
-- The game ends when nobody is left in the mine. The team wins if anyone reached the elevator.
+- A floor ends when nobody is left in it. If anyone made it into the elevator, **the whole team
+  goes down to the next floor**, and friends who were caught wake up there too. On the bottom
+  floor, the team wins if anyone reached the elevator.
 - Multiplayer never pauses: pressing Esc opens the menu, but the creature keeps hunting.
 
 **Sharing the game.** Each player needs to open the game. Two easy ways:
@@ -118,8 +120,35 @@ Rooms then connect the tabs to each other, with no internet needed.
 
 The mine is **big** (a 39 × 39 maze, about 120 m across), so use your map and glow sticks.
 
-**Goal:** find the 4 humming tuning forks (follow their gold ripples and hum),
-then reach the old elevator at the far end of the mine.
+**Goal:** find the 4 humming **tuning gems**: blue crystals floating above stone pedestals
+(follow their blue ripples and their hum). They power the old elevator at the far end of the mine.
+
+### Floors: the elevator only goes down
+The mine has **4 floors**. The elevator on floors 1–3 takes you **deeper**, to a brand-new
+mine. Each floor is harder than the last:
+
+| Floor | Name | Spawn chances | Creature speed | Hearing |
+| --- | --- | --- | --- | --- |
+| 1 | The Upper Shafts | ×1 | ×1 | ×1 |
+| 2 | The Flooded Drifts | ×1.5 | ×1.08 | ×1.15 |
+| 3 | The Deep Seam | ×2 | ×1.16 | ×1.3 |
+| 4 | The Bottom | ×2.6 | ×1.25 | ×1.45 |
+
+(About 3 extra creatures join the Listener on floor 1, and about 8 on floor 4.) Creatures also
+keep hunting longer before they give up. Only the elevator on **floor 4** goes up and out.
+You keep your darts, pebbles and glow sticks on the way down, and your time counts over all four floors.
+If you're caught on floor 2 or deeper, **RETRY FLOOR** starts that floor again with what you had
+when you arrived (that run then doesn't count for records). All of this is in the `floors`
+section of `src/config.js`.
+
+### The Warden (HARD mode boss)
+On **HARD**, the bottom floor has a mega boss: **THE WARDEN**. It's enormous, fills the tunnel,
+hears everything, chews through gates, and its roar lights up the mine and shakes the ground.
+A single dart only makes it **stagger for 5 seconds**. It takes **3 dart hits** to bring it
+down for good (a health bar at the top of the screen shows how many are left). Its floor has
+3 extra darts lying around, and you can carry 3. You don't have to defeat it to escape, but
+good luck sneaking past. Change it in the `boss` section of `src/config.js` (for example
+`floors: [3, 4]` or `difficulties: ['normal', 'hard']`).
 
 All keys can be changed in the `keys` section of `src/config.js`.
 
@@ -131,7 +160,7 @@ The **Listener** is always in the mine. Each run, other creatures may join it. T
 | Creature | Chance per run | What it does |
 | --- | --- | --- |
 | **Crawler** | 35% | Knee-high and fast, scuttling on all fours. Hunts by sound but hears less far. |
-| **Mimic** | 20% | Barely moves. It **fakes sounds to lure you** (a clap, footsteps, a tuning fork's hum), then lunges when you get close. |
+| **Mimic** | 20% | Barely moves. It **fakes sounds to lure you** (a clap, footsteps, a tuning gem's hum), then lunges when you get close. |
 | **Shade** | 8% · rare | Completely silent, and its eyes never glow. You only see it when a pulse washes over it. |
 | **Howler** | 22% | Tall and thin. Every so often it howls, and the howl lights up the tunnels around it. |
 | **Stalker** | 12% | Slow, but **always knows where the nearest player is**. Keep moving. |
@@ -143,7 +172,7 @@ The **Listener** is always in the mine. Each run, other creatures may join it. T
 | **Colossus** | 10% · rare | Huge and slow, with a long reach. **The ground shakes** when it walks near you. |
 | **Lantern** | 20% | Its eyes are always lit, a warm light in the dark. Get close and it lunges. |
 | **Rattler** | 20% | Fast, but rattles constantly, so you always hear it coming. |
-| **Magpie** | 15% | **Steals a tuning fork you've found** and hides it somewhere else, then flees. Harmless otherwise. |
+| **Magpie** | 15% | **Steals a tuning gem you've found** and hides it somewhere else, then flees. Harmless otherwise. |
 | **Shrieker** | 25% | Sits still. When it hears you, it screams, and **every creature hears where you are**. |
 | **Double** | 10% · rare | Looks just like a player: a pale figure with no eyes. In multiplayer, is that your friend? |
 | **Gnawer** | 18% | **Chews through closed gates** in a few seconds. Gates won't keep it out. |
@@ -158,7 +187,7 @@ or `0` to remove it. Their special behaviours are in `src/behaviors.js`.
 ### Field Journal, records and Today's Mine
 - **Field Journal** (title screen): every creature you've met, with what it does and how often it
   appears. Ones you haven't met yet show as `???`.
-- **Records:** your best escape time for each difficulty, plus how many times you've escaped and
+- **Records:** your best time to escape all 4 floors, for each difficulty, plus how many times you've escaped and
   been caught, shown on the title screen. Beat your best and the win screen says NEW RECORD!
 - **Today's Mine:** the same map for everyone, all day. Race your friends for the best time.
 
@@ -184,7 +213,7 @@ These are saved in your browser (localStorage).
   drop one: it pulses softly green forever, so you can mark where you've been in the maze.
   Creatures don't care about them.
 - **Your map:** hold **M** (or Tab) to see the tunnels you've walked through or lit up with a
-  clap, plus forks, levers, gates, carts, glow sticks and the elevator once you've seen them.
+  clap, plus gems, levers, gates, carts, glow sticks and the elevator once you've seen them.
 - **Bell levers:** ring an old mine bell far away. It's very loud, so the creature goes to look.
   Use it to lure the creature away. It needs 25 seconds before it works again.
 
@@ -207,7 +236,7 @@ appears, how wide crevices are, and how high you jump are all in `src/config.js`
 | `src/behaviors.js` | each species' special tricks: brains, poses, sounds and touches |
 | `src/map.js` | the map of the tunnels you've explored (hold M) |
 | `src/progress.js` | Field Journal, best times and Today's Mine (saved in the browser) |
-| `src/items.js` | tuning forks, tin cans, pebbles, darts, glow sticks, mine carts, elevator |
+| `src/items.js` | tuning gems, tin cans, pebbles, darts, glow sticks, mine carts, elevator |
 | `src/jumpscare.js` | the jumpscare: a silent stare, a lunge, then the face shaking violently across the screen |
 | `src/net.js` | multiplayer rooms and connections (PeerJS, or browser tabs with `?net=local`) |
 | `src/lobby.js` | the "Play with friends" menu and the waiting room |

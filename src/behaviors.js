@@ -224,6 +224,27 @@ export function applySpeciesFx(c, kind, pos) {
     case 'stolen':
       a.cackle(pos);
       return true;
+    case 'roar': {                     // the Warden: its roar lights up a huge area
+      a.bossRoar(pos);
+      g.pulses.emit({ origin: pos, radius: 26, color: CONFIG.pulse.bossColor, strength: 1.2, fade: 2.8 });
+      const d = flat(pos, g.player.position);
+      if (d < 30) g.quake(0.08 * (1 - d / 30));
+      g.caption('[a deafening ROAR shakes the mine — {dir}, {dist}]', pos, true);
+      return true;
+    }
+    case 'bossHit':
+      a.bossHurt(pos);
+      g.pulses.emit({ origin: pos, radius: 8, color: CONFIG.pulse.bossColor, strength: 1, fade: 1.5 });
+      g.quake(0.06);
+      g.caption(`[the dart sinks in — THE WARDEN staggers! ${c.bossHitsLeft} more ${c.bossHitsLeft === 1 ? 'dart' : 'darts'} to bring it down]`, null, true);
+      return true;
+    case 'bossDown':
+      a.bossDown(pos);
+      g.pulses.emit({ origin: pos, radius: 30, color: CONFIG.pulse.bossColor, strength: 1.4, fade: 3 });
+      g.quake(0.15);
+      g.caption('[THE WARDEN crashes to the ground... and does not get up]', null, true);
+      g.onBossDefeated && g.onBossDefeated(c);
+      return true;
     case 'gnaw':
       a.gnaw(pos);
       c.captionNear('[something gnawing at iron bars — {dir}, {dist}]', pos, 20, 4);
@@ -274,7 +295,7 @@ export const TOUCHES = {
     c.game.emitSound({ pos: playerPos.clone(), loudness: 55, fromPlayer: true, alarm: true });
     c.fleeFrom(playerPos);
   },
-  // The Magpie: steals a found tuning fork and hides it somewhere else.
+  // The Magpie: steals a found tuning gem and hides it somewhere else.
   steal(c, playerPos) {
     c.touchReady = c.game.time + 20;
     c.fx('stolen', c.headPosition());

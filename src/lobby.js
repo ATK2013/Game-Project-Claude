@@ -101,11 +101,11 @@ export class Lobby {
 
   setDifficulty(name) { $('lobbyDifficulty').textContent = name.toUpperCase(); }
 
-  // "4 tuning forks to find" (8 once 3 or more players have joined)
+  // "4 tuning gems to find" (8 once 3 or more players have joined)
   setForkCount(n) {
     const G = CONFIG.goal;
     const more = n > G.forkCount ? '' : ` (${G.groupForkCount} with ${G.groupSize}+ players)`;
-    $('lobbyForks').textContent = `${n} tuning forks to find${more}`;
+    $('lobbyForks').textContent = `${n} tuning gems to find${more}`;
   }
 
   copyCode() {
