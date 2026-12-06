@@ -7,7 +7,7 @@
 import { CONFIG } from './config.js';
 
 const $ = (id) => document.getElementById(id);
-const SCREENS = ['login', 'title', 'pause', 'gameover', 'win', 'mpmenu', 'lobby', 'journal'];
+const SCREENS = ['login', 'title', 'pause', 'gameover', 'win', 'mpmenu', 'lobby', 'journal', 'shop'];
 const SOLO_TITLES = { win: 'YOU ESCAPED', gameover: 'IT HEARD YOU' };
 const RING_LENGTH = 2 * Math.PI * 16; // circumference of the cooldown circle (r = 16)
 
@@ -87,7 +87,35 @@ export class UI {
   }
   hideFloorCard() { $('floorCard').classList.add('hidden'); }
 
-  setForks(n, total) { $('forks').textContent = `TUNING GEMS  ${n}/${total}`; }
+  setForks(n, total) {
+    this.forkText = [n, total];
+    const bank = this.gemBank > 0 ? `  ·  ◆ ${this.gemBank} to spend` : '';
+    $('forks').textContent = `TUNING GEMS  ${n}/${total}${bank}`;
+  }
+  // gems saved up from earlier floors (spent in the elevator shop)
+  setGemBank(n) {
+    this.gemBank = n;
+    if (this.forkText) this.setForks(...this.forkText);
+  }
+
+  // The shop in the elevator.
+  // shop = { title, sub, gems, items: [{ id, name, blurb, cost, have, max }] }
+  renderShop(shop) {
+    $('shopTitle').textContent = shop.title;
+    $('shopSub').textContent = shop.sub;
+    $('shopWallet').textContent = `◆ ${shop.gems} ${shop.gems === 1 ? 'GEM' : 'GEMS'}`;
+    $('shopList').innerHTML = shop.items.map((it) => {
+      const full = it.have >= it.max, poor = shop.gems < it.cost;
+      const label = full ? 'FULL' : `BUY · ${it.cost} ◆`;
+      return `<div class="item"><div class="what"><b>${escapeHtml(it.name)}</b><span>${escapeHtml(it.blurb)}</span>` +
+        `<span class="have">you have ${it.have}/${it.max}</span></div>` +
+        `<button data-buy="${escapeHtml(it.id)}"${full || poor ? ' disabled' : ''}>${label}</button></div>`;
+    }).join('');
+  }
+  // multiplayer: "the elevator drops in 12 s" (null = alone, no timer)
+  setShopTimer(secs) {
+    $('shopTimer').textContent = secs === null ? '' : `the elevator drops in ${secs} s`;
+  }
   setPebbles(n) { $('pebbles').textContent = `PEBBLES  ${n}`; }
   setGlows(n) {
     $('glows').textContent = `GLOW STICKS  ${n}`;

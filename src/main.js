@@ -448,6 +448,7 @@ function newGame(seed, forkCount = CONFIG.goal.forkCount, opts = {}) {
   } else if (!carry) {
     game.continued = false;
     game.stats = { time: 0, claps: 0, hunted: 0, forks: 0, forksDone: 0, forkTotal: 0, floor: 1 };
+    game.gems = 0;                           // gems to spend in the elevator shop
     game.pebbles = CONFIG.player.startPebbles;
     game.darts = CONFIG.darts.startWith;
     game.glows = CONFIG.glowSticks.startWith;
@@ -458,7 +459,7 @@ function newGame(seed, forkCount = CONFIG.goal.forkCount, opts = {}) {
   }
   game.stats.floor = floor;
   // remember how you arrived, for "RETRY FLOOR N"
-  game.floorStart = { stats: { ...game.stats }, items: { pebbles: game.pebbles, darts: game.darts, glows: game.glows } };
+  game.floorStart = { stats: { ...game.stats }, items: { pebbles: game.pebbles, darts: game.darts, glows: game.glows, gems: game.gems } };
   game.stats.forkTotal += forkCount;
   if (boss) game.stats.boss = 'still down there';
   game.elevatorPowered = false;
@@ -481,6 +482,7 @@ function newGame(seed, forkCount = CONFIG.goal.forkCount, opts = {}) {
   game.timers = { clapReady: 0, clapLength: 1, snapReady: 0, drip: 2, heartbeat: 0, hint: 9 };
   if (!game.drone) game.drone = audio.startDrone();
   audio.restoreAmbience();
+  ui.setGemBank(game.gems);
   ui.setForks(0, forkCount);
   ui.setFloor(floor, F.count);
   if (forkCount > CONFIG.goal.forkCount && !carry) setTimeout(() => game.caption(`[a big group — ${forkCount} tuning gems to find this time]`, null, true), 1500);
@@ -779,34 +781,111 @@ function winGame() {
 // ---------------------------------------------------------------------
 // Going down: the elevator ride between floors
 // ---------------------------------------------------------------------
+// The title and warning for the next floor (on the shop and the black card).
+function floorCardText(next) {
+  const F = CONFIG.floors, last = next >= F.count;
+  const warn = [last ? 'The bottom. The only way out is the elevator up.' : 'Deeper. More of them, and they\'re angrier.'];
+  if (bossOnFloor(next)) warn.push('Something HUGE lives down here.');
+  return [`FLOOR ${next} OF ${F.count} — ${F.names[next - 1] || 'DEEPER'}`, warn.join(' ')];
+}
+
 function descend(next) {
   if (game.state === 'descending') return;
   countGems();
+  game.gems += game.items.collected;         // this floor's gems can now be spent in the shop
   game.stats.forksDone = game.stats.forks;   // keep this floor's gems in the total
   game.state = 'descending';
   game.items.dispose();
   if (game.player.hidden) game.player.hidden = false;
   if (game.net) game.net.endGame();          // everyone's avatars come back on the next floor
   audio.elevatorDoors();
-  audio.elevatorDescend();
-  ui.setHud(false);
   ui.setFear(0);
   fx.uniforms.uFear.value = 0;
   game.map.setVisible(false);
-  const F = CONFIG.floors, last = next >= F.count;
-  const warn = [];
-  warn.push(last ? 'The bottom. The only way out is the elevator up.' : 'Deeper. More of them, and they\'re angrier.');
-  if (bossOnFloor(next)) warn.push('Something HUGE lives down here.');
-  ui.showFloorCard(`FLOOR ${next} OF ${F.count} — ${F.names[next - 1] || 'DEEPER'}`, warn.join(' '));
   game.nextFloor = next;
-  game.timers.descend = F.descendTime;
+  game.rideSound = false;
+  const F = CONFIG.floors;
+  if (CONFIG.shop.enabled) {
+    // the shop first: alone it waits for you, with friends there's a timer
+    game.shopOpen = true;
+    game.timers.descend = game.net ? CONFIG.shop.shopTime + F.descendTime : Infinity;
+    input.exitLock();                        // free the mouse to click the shop
+    ui.show('shop');
+    ui.setShopTimer(game.net ? CONFIG.shop.shopTime : null);
+    renderShop();
+  } else {
+    game.shopOpen = false;
+    game.timers.descend = F.descendTime;
+    showRideCard();
+  }
+}
+
+// The black "GOING DOWN" card while the elevator drops.
+function showRideCard() {
+  ui.show(null);
+  ui.setHud(false);
+  ui.showFloorCard(...floorCardText(game.nextFloor));
 }
 
 function updateDescending(dt) {
   game.time += dt;                           // (the ride doesn't count toward your time)
-  if ((game.timers.descend -= dt) > 0) return;
+  game.timers.descend -= dt;
+  const ride = CONFIG.floors.descendTime;
+  if (game.shopOpen && game.net) {
+    const left = game.timers.descend - ride;
+    ui.setShopTimer(Math.max(0, Math.ceil(left)));
+    if (left <= 0) leaveShop();              // time's up: the elevator drops
+  }
+  if (!game.shopOpen && !game.rideSound && game.timers.descend <= ride) {
+    game.rideSound = true;
+    audio.elevatorDescend();
+  }
+  if (game.timers.descend > 0) return;
   game.state = 'loading';
+  input.consumeMouse();                      // forget mouse movement made in the shop
   newGame(game.runSeed, game.forksPerFloor, { daily: game.daily, floor: game.nextFloor });
+}
+
+// ---------------------------------------------------------------------
+// The elevator shop: spend gems on supplies (see CONFIG.shop)
+// ---------------------------------------------------------------------
+const SUPPLY = {
+  dart: { key: 'darts', max: () => CONFIG.darts.max, hud: (n) => ui.setDarts(n) },
+  glow: { key: 'glows', max: () => CONFIG.glowSticks.max, hud: (n) => ui.setGlows(n) },
+  pebble: { key: 'pebbles', max: () => CONFIG.player.maxPebbles, hud: (n) => ui.setPebbles(n) },
+};
+
+function renderShop() {
+  const [title, sub] = floorCardText(game.nextFloor);
+  ui.renderShop({
+    title, sub, gems: game.gems,
+    items: CONFIG.shop.items.filter((it) => SUPPLY[it.id]).map((it) => ({
+      ...it, have: game[SUPPLY[it.id].key], max: SUPPLY[it.id].max(),
+    })),
+  });
+}
+
+function buy(id) {
+  const it = CONFIG.shop.items.find((x) => x.id === id), sup = SUPPLY[id];
+  if (!game.shopOpen || !it || !sup) return;
+  const have = game[sup.key], max = sup.max();
+  if (game.gems < it.cost || have >= max) return;
+  game.gems -= it.cost;
+  game[sup.key] = Math.min(max, have + it.amount);
+  sup.hud(game[sup.key]);
+  audio.shopBuy();
+  renderShop();
+}
+
+// RIDE DOWN (or, with friends, the timer ran out).
+function leaveShop() {
+  if (!game.shopOpen) return;
+  game.shopOpen = false;
+  if (!game.net) game.timers.descend = CONFIG.floors.descendTime;
+  showRideCard();
+  if (game.net && game.timers.descend > CONFIG.floors.descendTime) {
+    document.getElementById('floorSub').textContent += ' (waiting for the others…)';
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -1106,6 +1185,11 @@ function wireButtons() {
   on('mpBtn', () => { audio.init(); if (MOBILE) enterFullscreen(); lobby.notice(''); lobby.openMenu(); });
   on('dailyBtn', () => { lobby.notice(''); if (MOBILE) enterFullscreen(); newGame(dailySeed(), CONFIG.goal.forkCount, { daily: true }); });
   on('journalBtn', openJournal);
+  on('shopGoBtn', () => { audio.resume(); leaveShop(); input.requestLock(); }); // a click: we can grab the mouse again
+  document.getElementById('shopList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-buy]');
+    if (b) buy(b.dataset.buy);
+  });
   on('journalBackBtn', () => ui.show(menuScreen()));
   on('googleBtn', signIn);
   on('guestBtn', () => { account.guest = true; updateAccountBar(); ui.show('title'); });

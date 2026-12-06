@@ -646,6 +646,14 @@ export class AudioEngine {
     this.tone(out, { t: this.now + 1.6, f0: 880, dur: 1.5, gain: 0.3 });
   }
 
+  // Buying something in the elevator shop: a bright crystal chime and a clunk.
+  shopBuy() {
+    const out = this.output(null, { gain: 0.5, reverb: 0.5 });
+    this.tone(out, { f0: 1318, dur: 0.5, gain: 0.25, type: 'triangle' });
+    this.tone(out, { t: this.now + 0.07, f0: 1976, dur: 0.6, gain: 0.18, type: 'triangle' });
+    this.noiseBurst(out, { t: this.now + 0.12, type: 'lowpass', f: 500, dur: 0.08, gain: 0.6 });
+  }
+
   // Going down to the next floor: cables groaning, a long grinding fall,
   // then a heavy clunk at the bottom. (Lasts about 4 seconds.)
   elevatorDescend() {
