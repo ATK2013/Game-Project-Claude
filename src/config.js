@@ -338,6 +338,23 @@ export const CONFIG = {
   },
 
   // ---------------------------------------------------------------
+  // The shop in the elevator: on the way down to each new floor, spend
+  // the tuning gems you've found. (Each gem counts once: the elevator only
+  // needs to hear them hum, so you keep them as money afterwards.)
+  // In multiplayer every player gets to spend all the team's gems.
+  // ---------------------------------------------------------------
+  shop: {
+    enabled: true,         // false = no shop, just the ride down
+    shopTime: 25,          // multiplayer: seconds to shop before the elevator drops (alone it waits for you)
+    // what's for sale: cost in gems, how many you get, and which supply it fills
+    items: [
+      { id: 'dart',   name: 'TRANQUILIZER DART', blurb: 'stuns a creature for 15 seconds', cost: 3, amount: 1 },
+      { id: 'glow',   name: 'GLOW STICKS ×2',    blurb: 'mark your way in the maze',       cost: 1, amount: 2 },
+      { id: 'pebble', name: 'PEBBLES ×3',        blurb: 'throw them to make a distraction', cost: 1, amount: 3 },
+    ],
+  },
+
+  // ---------------------------------------------------------------
   // The mega boss (the Warden, see species.warden)
   // ---------------------------------------------------------------
   boss: {

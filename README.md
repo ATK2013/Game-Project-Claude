@@ -141,6 +141,22 @@ If you're caught on floor 2 or deeper, **RETRY FLOOR** starts that floor again w
 when you arrived (that run then doesn't count for records). All of this is in the `floors`
 section of `src/config.js`.
 
+### The elevator shop
+On the way down to each new floor, the elevator stops at a rusted supply crate. **The tuning gems
+you found become money**: spend them on supplies before you ride down.
+
+| Item | Cost |
+| --- | --- |
+| Tranquilizer dart | 3 gems |
+| Glow sticks ×2 | 1 gem |
+| Pebbles ×3 | 1 gem |
+
+You can't carry more than the usual limits (3 darts, 8 glow sticks, 8 pebbles). Gems you don't
+spend are saved for the next shop (the HUD shows how many you have to spend). Playing alone, the
+shop waits until you click **RIDE DOWN**. With friends, **everyone gets to spend all the team's
+gems**, and the elevator drops after 25 seconds. Prices and items are in the `shop` section of
+`src/config.js`.
+
 ### The Warden (HARD mode boss)
 On **HARD**, the bottom floor has a mega boss: **THE WARDEN**. It's enormous, fills the tunnel,
 hears everything, chews through gates, and its roar lights up the mine and shakes the ground.
